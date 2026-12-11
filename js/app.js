@@ -294,6 +294,11 @@ function placeActions(ll, label) {
 map.on('contextmenu', (e) => placeActions([e.latlng.lat, e.latlng.lng]));
 
 // ---------------- Search ----------------
+async function geocode(q) {
+  const vb = REGION.bounds;
+  return fetchJSON(`${NOMINATIM}/search?format=jsonv2&limit=8&accept-language=ro&countrycodes=${REGION.countries}&viewbox=${vb[0][1]},${vb[1][0]},${vb[1][1]},${vb[0][0]}&q=${encodeURIComponent(q)}`, {}, 12000);
+}
+const shortName = (r) => r.name || r.display_name.split(',')[0];
 $('#search').addEventListener('submit', async (e) => {
   e.preventDefault();
   const q = $('#q').value.trim();
@@ -302,8 +307,7 @@ $('#search').addEventListener('submit', async (e) => {
   ul.innerHTML = '<li class="muted">Caut…</li>';
   ul.hidden = false;
   try {
-    const vb = REGION.bounds;
-    const res = await fetchJSON(`${NOMINATIM}/search?format=jsonv2&limit=8&accept-language=ro&countrycodes=${REGION.countries}&viewbox=${vb[0][1]},${vb[1][0]},${vb[1][1]},${vb[0][0]}&q=${encodeURIComponent(q)}`, {}, 12000);
+    const res = await geocode(q);
     if (!res.length) { ul.innerHTML = '<li class="muted">Nimic găsit în România sau Moldova.</li>'; return; }
     ul.innerHTML = res.map((r, i) => `<li data-i="${i}">${esc(r.display_name)}</li>`).join('');
     $$('#results li[data-i]').forEach((li) => li.addEventListener('click', () => {
@@ -517,7 +521,10 @@ function renderRoutePanel() {
     <h2>Traseu</h2>
     <div class="seg"><button data-mode="vehicle" class="${S.mode === 'vehicle' ? 'on' : ''}">Cu vehiculul</button><button data-mode="foot" class="${S.mode === 'foot' ? 'on' : ''}">Pe jos</button></div>
     <div class="wps">${rows}</div>
-    ${S.stops.length ? '' : '<p class="muted small">Adaugă destinația: caută un loc sus, apasă lung pe hartă sau deschide un punct de interes și alege „Navighează aici”.</p>'}
+    <form class="rsearch" data-target="start"><input type="search" placeholder="De la: oraș, adresă (gol = locația mea)" aria-label="De la"><button class="btn" type="submit">Caută</button><ul class="list rres" hidden></ul></form>
+    <form class="rsearch" data-target="stop"><input type="search" placeholder="${S.stops.length ? 'Adaugă încă o oprire / destinație' : 'Până la: oraș, adresă, loc'}" aria-label="Până la"><button class="btn" type="submit">Caută</button><ul class="list rres" hidden></ul></form>
+    ${S.start && S.stops.length ? '<button class="btn small" id="r-swap" type="button">⇅ Inversează start și destinație</button>' : ''}
+    ${S.stops.length ? '' : '<p class="muted small">Poți alege și apăsând lung pe hartă („Pornește de aici” / „Navighează aici”) sau dintr-un punct de interes.</p>'}
     ${S.mode === 'vehicle' ? `
       <label class="chk"><input type="checkbox" id="o-toll" ${S.routeOpts.avoidTolls ? 'checked' : ''}> Evită drumurile cu taxă</label>
       <label class="chk"><input type="checkbox" id="o-hw" ${S.routeOpts.avoidHighways ? 'checked' : ''}> Evită autostrăzile</label>
@@ -551,6 +558,34 @@ function renderRoutePanel() {
   const opt = (id, key) => { const el = $(id); if (el) el.onchange = () => { S.routeOpts[key] = el.checked; store.set('routeOpts', S.routeOpts); }; };
   opt('#o-toll', 'avoidTolls'); opt('#o-hw', 'avoidHighways'); opt('#o-unp', 'avoidUnpaved');
   $('#r-calc').onclick = computeRoute;
+  $$('#sheet form.rsearch').forEach((f) => f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const q = f.querySelector('input').value.trim();
+    const ul = f.querySelector('ul');
+    if (!q) { if (f.dataset.target === 'start') { S.start = null; renderWaypoints(); renderRoutePanel(); } return; }
+    ul.hidden = false;
+    ul.innerHTML = '<li class="muted">Caut…</li>';
+    try {
+      const res = await geocode(q);
+      if (!res.length) { ul.innerHTML = '<li class="muted">Nimic găsit în România sau Moldova.</li>'; return; }
+      ul.innerHTML = res.map((r, i) => `<li data-i="${i}"><span class="grow">${esc(r.display_name)}</span></li>`).join('');
+      ul.querySelectorAll('li[data-i]').forEach((li) => li.addEventListener('click', () => {
+        const r = res[+li.dataset.i];
+        const pt = { ll: [+r.lat, +r.lon], label: shortName(r) };
+        if (f.dataset.target === 'start') S.start = pt; else S.stops.push(pt);
+        S.routes = []; routeLayer.clearLayers();
+        renderWaypoints();
+        if (S.start && S.stops.length) computeRoute(); else renderRoutePanel();
+      }));
+    } catch { ul.innerHTML = '<li class="muted">Căutarea nu a mers. Încearcă din nou.</li>'; }
+  }));
+  const swap = $('#r-swap');
+  if (swap) swap.onclick = () => {
+    const all = [S.start, ...S.stops].reverse();
+    S.start = all[0];
+    S.stops = all.slice(1);
+    renderWaypoints(); computeRoute();
+  };
   const clr = $('#r-clear');
   if (clr) clr.onclick = () => { S.stops = []; S.start = null; S.routes = []; routeLayer.clearLayers(); renderWaypoints(); renderRoutePanel(); };
   $$('#sheet [data-r]').forEach((d) => d.addEventListener('click', () => { S.sel = +d.dataset.r; drawRoutes(); renderRoutePanel(); }));
