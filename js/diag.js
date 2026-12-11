@@ -1,8 +1,8 @@
 // In-app check that every external service answers from this browser (incl. CORS).
-import { OPEN_METEO_ELEV, OVERPASS, VALHALLA, NOMINATIM, OPEN_METEO, COMMONS_API, WIKIDATA_API, BASE_LAYERS, HIKING_OVERLAY } from './config.js';
-import { fetchJSON, esc, distToSegment, fmtDist } from './util.js';
-import { overpass } from './overpass.js';
-import { route } from './routing.js';
+import { OPEN_METEO_ELEV, OVERPASS, VALHALLA, NOMINATIM, OPEN_METEO, COMMONS_API, WIKIDATA_API, BASE_LAYERS, HIKING_OVERLAY } from './config.js?v=20261211223622';
+import { fetchJSON, esc, distToSegment, fmtDist } from './util.js?v=20261211223622';
+import { overpass } from './overpass.js?v=20261211223622';
+import { route } from './routing.js?v=20261211223622';
 
 /**
  * Real-world proof that routing respects vehicle height: take a real low underpass from OSM

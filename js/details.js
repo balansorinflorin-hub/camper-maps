@@ -1,6 +1,6 @@
 // POI details: tags, photos (OSM image / Wikimedia Commons / Wikidata), review links, weather.
-import { CAT_BY_ID, TAG_LABELS, VALUE_LABELS, COMMONS_API, WIKIDATA_API, OPEN_METEO } from './config.js';
-import { esc, fetchJSON, fmtDist, haversine } from './util.js';
+import { CAT_BY_ID, TAG_LABELS, VALUE_LABELS, COMMONS_API, WIKIDATA_API, OPEN_METEO } from './config.js?v=20261211223622';
+import { esc, fetchJSON, fmtDist, haversine } from './util.js?v=20261211223622';
 
 export function poiTitle(p) {
   const t = p.tags;
