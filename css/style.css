@@ -159,3 +159,8 @@ body.sheet-open #speedo { display: none; }
 .trail-pop table.tags { font-size: 13px; }
 .alert.ok { background: light-dark(#e3f4e5, #17361d); color: light-dark(#1b5e20, #a5d6a7); font-weight: 500; }
 .alert .list li { cursor: pointer; padding: 6px 0; }
+/* Popups follow the app theme so buttons stay readable in dark mode. */
+.leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--bg); color: var(--ink); }
+.leaflet-container a.leaflet-popup-close-button { color: var(--muted); }
+.btn { color: var(--ink); }
+.btn.primary, .btn.danger { color: #fff; }
