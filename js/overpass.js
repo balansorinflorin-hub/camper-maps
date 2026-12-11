@@ -4,24 +4,50 @@ import { fetchJSON, parseOsmNumber, distToSegment } from './util.js';
 
 let endpointIdx = 0;
 
-/** Run an Overpass QL query, rotating endpoints on failure. */
+// Public Overpass servers allow only a couple of parallel requests per user, so queue them.
+const MAX_PARALLEL = 2;
+let running = 0;
+const waiting = [];
+async function slot() {
+  if (running >= MAX_PARALLEL) await new Promise((r) => waiting.push(r));
+  running++;
+}
+function release() {
+  running--;
+  waiting.shift()?.();
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Run an Overpass QL query: queued, rotating endpoints on failure, one retry round after a pause. */
 export async function overpass(query, timeoutMs = 40000) {
-  let lastErr;
-  for (let i = 0; i < OVERPASS.length; i++) {
-    const url = OVERPASS[(endpointIdx + i) % OVERPASS.length];
-    try {
-      const res = await fetchJSON(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: 'data=' + encodeURIComponent(query),
-      }, timeoutMs);
-      endpointIdx = (endpointIdx + i) % OVERPASS.length;
-      return res;
-    } catch (e) {
-      lastErr = e;
+  await slot();
+  try {
+    let lastErr;
+    for (let round = 0; round < 2; round++) {
+      if (round) await sleep(3000);
+      for (let i = 0; i < OVERPASS.length; i++) {
+        const idx = (endpointIdx + i) % OVERPASS.length;
+        try {
+          const res = await fetchJSON(OVERPASS[idx], {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'data=' + encodeURIComponent(query),
+          }, timeoutMs);
+          // Overpass can answer 200 with a runtime error (e.g. timeout) and no data.
+          if (res.remark && /runtime error|timed out|out of memory/i.test(res.remark) && !(res.elements || []).length) {
+            throw new Error(res.remark);
+          }
+          endpointIdx = idx;
+          return res;
+        } catch (e) {
+          lastErr = e;
+        }
+      }
     }
+    throw lastErr;
+  } finally {
+    release();
   }
-  throw lastErr;
 }
 
 const elCenter = (el) => (el.type === 'node' ? [el.lat, el.lon] : el.center ? [el.center.lat, el.center.lon] : null);
