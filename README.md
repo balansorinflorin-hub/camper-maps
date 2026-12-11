@@ -23,10 +23,9 @@ python3 -m http.server 8000
 
 GPS-ul funcționează doar pe `https://` sau `localhost`.
 
-## Publicare privată (Cloudflare Pages + Access)
+## Publicare (GitHub Pages)
 
-1. Cloudflare → Workers & Pages → Create → Pages → Connect to Git → acest repository. Build command: gol. Output directory: `/`.
-2. Zero Trust → Access → Applications → Add → Self-hosted, domeniul `*.pages.dev` al proiectului (și `<proiect>.pages.dev`), Policy: Allow, Include → Emails → adresa ta. Login cu cod pe email (One-time PIN).
+Repo public → Settings → Pages → Source: Deploy from a branch → `main` / `(root)`. Adresa: https://balansorinflorin-hub.github.io/camper-maps/
 
 ## Surse de date
 
