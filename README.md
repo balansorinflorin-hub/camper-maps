@@ -9,7 +9,7 @@ Hartă personală pentru călătorii cu autorulota, microcamperul, mașina cu co
 - **Navigație** (Valhalla, server public FOSSGIS) cu indicații vocale în română, opriri multiple, rute alternative, evitare taxe/autostrăzi/drumuri nepavate și **profil de gabarit** (înălțime, lățime, lungime, masă). Peste 3,5 t folosește profilul de camion.
 - **Strat de restricții de gabarit:** arată pe hartă podurile/drumurile pe unde nu încape vehiculul tău.
 - **Vitezometru GPS** cu limita legală (din OSM sau estimată după tipul drumului, RO/MD, inclusiv limitele pentru > 3,5 t) și avertizare sonoră la depășire.
-- **Trasee turistice marcate** (Waymarked Trails), detalii traseu, navigație pe jos până la cel mai apropiat punct al traseului.
+- **Trasee turistice marcate** desenate din OpenStreetMap cu marcajul real (`osmc:symbol`: bandă, cruce, triunghi, punct și culoarea) sau colorate după dificultate (`sac_scale` T1–T6). La fiecare porțiune: dificultate, lungime și durată (din OSM sau estimată din lungime + altitudine Open-Meteo, regula DIN 33466). Sub zoom 12: straturile Waymarked Trails.
 - Căutare (Nominatim), favorite, „apă / deversare / benzină de-a lungul traseului”.
 
 ## Rulare locală
@@ -29,4 +29,4 @@ Repo public → Settings → Pages → Source: Deploy from a branch → `main` /
 
 ## Surse de date
 
-© OpenStreetMap contributors (ODbL), Overpass API, Valhalla / FOSSGIS, OpenTopoMap, Esri World Imagery, Waymarked Trails, Open-Meteo, Wikimedia Commons, Nominatim.
+© OpenStreetMap contributors (ODbL), Overpass API, Valhalla / FOSSGIS, OpenTopoMap, Esri World Imagery, Waymarked Trails, Open-Meteo (vreme și altitudine), Wikimedia Commons, Nominatim.

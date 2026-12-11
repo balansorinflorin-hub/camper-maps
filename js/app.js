@@ -6,6 +6,7 @@ import { route as calcRoute, sampleShape, maneuverGlyph } from './routing.js';
 import { Navigator, unlockAudio, beep, speak } from './nav.js';
 import { SpeedWatcher } from './speed.js';
 import { runDiagnostics } from './diag.js';
+import { loadTrailsFor, getRel, allWays, wayLength, sectionPopupHTML, sectionEstimate, trailEstimate, osmcSvg, osmcLabel, parseOsmc, fmtHours, SAC, COLORS } from './trails.js';
 import { detailsHTML, findPhotos, photosHTML, weatherHTML, poiTitle } from './details.js';
 
 // ---------------- State ----------------
@@ -194,10 +195,14 @@ const panels = {
       ${Object.keys(BASE_LAYERS).map((k) => `<label class="chk"><input type="radio" name="base" value="${esc(k)}" ${k === S.base ? 'checked' : ''}> ${esc(k)}</label>`).join('')}
       <h3>Straturi</h3>
       <label class="chk"><input type="checkbox" id="l-hike" ${S.hikeOn ? 'checked' : ''}> Trasee turistice marcate (pe jos)</label>
+      <label class="field">Colorează traseele după
+        <select id="l-tmode"><option value="marking" ${S.trailMode === 'marking' ? 'selected' : ''}>marcaj (culoarea de pe teren)</option><option value="difficulty" ${S.trailMode === 'difficulty' ? 'selected' : ''}>dificultate (T1–T6)</option></select></label>
+      <div class="muted small">${Object.values(SAC).map((x) => `<span class="sac" style="background:${x.c}"></span>${x.t} ${x.ro}`).join('<br>')}<br><span class="sac" style="background:#9e9e9e"></span>linie punctată = dificultate nemarcată</div>
       <label class="chk"><input type="checkbox" id="l-restr" ${S.restrOn ? 'checked' : ''}> Restricții de gabarit pentru vehiculul meu</label>`, 'layers');
     $$('#sheet input[name=base]').forEach((r) => r.addEventListener('change', () => setBase(r.value)));
     $('#l-hike').onchange = (e) => setHike(e.target.checked);
     $('#l-restr').onchange = (e) => setRestr(e.target.checked);
+    $('#l-tmode').onchange = (e) => { S.trailMode = e.target.value; store.set('trailMode', S.trailMode); redrawTrails(); };
   },
 
   settings() {
@@ -433,31 +438,112 @@ function setRestr(on) {
 $('#fab-restr').onclick = () => setRestr(!S.restrOn);
 
 // ---------------- Hiking ----------------
+// Below zoom 12: Waymarked Trails tiles. From zoom 12: trails drawn from OSM with their real marking.
+const trailLayer = L.layerGroup().addTo(map);
+const trailSymLayer = L.layerGroup();
+const drawnWays = new Set();
+S.trailMode = store.get('trailMode', 'marking'); // 'marking' | 'difficulty'
+
+function drawWay(w) {
+  if (drawnWays.has(w.id)) return;
+  const rels = [...w.rels].map(getRel).filter(Boolean);
+  if (!rels.length) return;
+  drawnWays.add(w.id);
+  const sac = SAC[w.tags.sac_scale];
+  if (S.trailMode === 'difficulty') {
+    L.polyline(w.geom, { color: '#fff', weight: 8, opacity: 0.9, interactive: false }).addTo(trailLayer);
+    L.polyline(w.geom, { color: sac?.c || '#9e9e9e', weight: 5, dashArray: sac ? null : '6 6', interactive: false }).addTo(trailLayer);
+  } else {
+    L.polyline(w.geom, { color: '#fff', weight: 8, opacity: 0.85, interactive: false }).addTo(trailLayer);
+    const n = rels.length, seg = 14;
+    rels.forEach((r, k) => L.polyline(w.geom, {
+      color: COLORS[r.osmc?.way] || COLORS[r.osmc?.fgColor] || '#c62828', weight: 4.5, interactive: false,
+      dashArray: n > 1 ? `${seg} ${seg * (n - 1)}` : null, dashOffset: String(k * seg),
+    }).addTo(trailLayer));
+  }
+  L.polyline(w.geom, { weight: 20, opacity: 0, bubblingMouseEvents: false })
+    .on('click', (e) => openSection(w, e.latlng)).addTo(trailLayer);
+  // Trail marks along longer sections.
+  if (wayLength(w) > 250) {
+    const mid = w.geom[Math.floor(w.geom.length / 2)];
+    const html = `<div class="tsym">${rels.slice(0, 4).map((r) => osmcSvg(r.osmc, 18)).join('')}</div>`;
+    L.marker(mid, { icon: L.divIcon({ className: '', html, iconSize: [rels.slice(0, 4).length * 20, 20], iconAnchor: [rels.slice(0, 4).length * 10, 10] }), interactive: false }).addTo(trailSymLayer);
+  }
+}
+function redrawTrails() {
+  trailLayer.clearLayers(); trailSymLayer.clearLayers(); drawnWays.clear();
+  for (const w of allWays()) drawWay(w);
+}
+function updateTrailLayers() {
+  const z = map.getZoom();
+  const vector = S.hikeOn && z >= 12;
+  if (S.hikeOn && !vector) hikingLayer.addTo(map); else map.removeLayer(hikingLayer);
+  if (vector) trailLayer.addTo(map); else map.removeLayer(trailLayer);
+  if (vector && z >= 14) trailSymLayer.addTo(map); else map.removeLayer(trailSymLayer);
+}
+let trailSeq = 0;
+async function loadTrails() {
+  updateTrailLayers();
+  if (!S.hikeOn || map.getZoom() < 12) return;
+  const seq = ++trailSeq;
+  status('Încarc traseele marcate…');
+  try {
+    const ok = await loadTrailsFor(map.getBounds(), (list) => list.forEach(drawWay));
+    if (seq === trailSeq) status('');
+    if (!ok) status('');
+  } catch {
+    if (seq === trailSeq) status('');
+    toast('Nu am putut încărca traseele acum (server ocupat).');
+  }
+}
+map.on('moveend', () => { if (S.hikeOn) loadTrails(); });
+map.on('zoomend', updateTrailLayers);
+
 function setHike(on) {
   S.hikeOn = on;
   $('#fab-hike').classList.toggle('on', on);
   if (on) {
-    hikingLayer.addTo(map);
-    toast('Atinge un traseu colorat pe hartă ca să-l vezi în detaliu.');
+    toast(map.getZoom() >= 12 ? 'Atinge un traseu ca să vezi dificultatea și durata.' : 'Apropie harta ca să vezi marcajele și dificultatea pe porțiuni.');
+    loadTrails();
   } else {
-    map.removeLayer(hikingLayer);
     hikeSelLayer.clearLayers();
+    updateTrailLayers();
   }
 }
 $('#fab-hike').onclick = () => setHike(!S.hikeOn);
-map.on('click', (e) => { if (S.hikeOn && !S.nav) findTrails([e.latlng.lat, e.latlng.lng]); });
+map.on('click', (e) => { if (S.hikeOn && !S.nav && map.getZoom() < 12) findTrails([e.latlng.lat, e.latlng.lng]); });
+
+function openSection(w, latlng) {
+  const el = document.createElement('div');
+  el.innerHTML = sectionPopupHTML(w);
+  const pop = L.popup({ maxWidth: 320 }).setLatLng(latlng).setContent(el).openOn(map);
+  el.querySelectorAll('[data-rel]').forEach((b) => b.addEventListener('click', () => {
+    map.closePopup();
+    const r = getRel(+b.dataset.rel);
+    showTrail({ id: r.id, tags: r.tags });
+  }));
+  if (!w.tags.duration) {
+    sectionEstimate(w).then((c) => {
+      const td = el.querySelector('#sec-dur');
+      if (!td) return;
+      td.innerHTML = c.up + c.down < 15
+        ? `≈ ${fmtHours(c.there)} <span class="muted">(estimat)</span>`
+        : `≈ ${fmtHours(c.there)} / ${fmtHours(c.back)} <span class="muted">(estimat, dus / întors; ↑${c.up} m ↓${c.down} m)</span>`;
+      pop.update();
+    }).catch(() => { const td = el.querySelector('#sec-dur'); if (td) td.textContent = 'necunoscută (altitudinea nu a putut fi citită)'; });
+  }
+}
 
 async function findTrails(ll) {
   openSheet('<h2>Trasee turistice</h2><p class="muted">Caut trasee marcate în jurul punctului…</p>', 'hike');
   try {
-    const rad = map.getZoom() >= 15 ? 40 : map.getZoom() >= 13 ? 120 : 300;
+    const rad = map.getZoom() >= 11 ? 150 : 400;
     const list = await hikingRoutesNear(ll[0], ll[1], rad);
     if (sheetCtx !== 'hike') return;
-    if (!list.length) { $('#sheet-body').innerHTML = '<h2>Trasee turistice</h2><p class="muted">Niciun traseu marcat chiar aici. Apropie harta și atinge exact linia colorată.</p>'; return; }
+    if (!list.length) { $('#sheet-body').innerHTML = '<h2>Trasee turistice</h2><p class="muted">Niciun traseu marcat chiar aici. Apropie harta (de la zoom mare traseele se desenează cu marcajul lor) sau atinge exact linia colorată.</p>'; return; }
     $('#sheet-body').innerHTML = `<h2>Trasee turistice</h2><ul class="list">${list.map((r) => {
-      const t = r.tags;
-      const meta = [t.distance && `${t.distance} km`, t.osmc_symbol || t['osmc:symbol'] ? 'marcaj ' + (t['osmc:symbol'] || '').split(':').slice(1, 3).join(' ') : '', t.network].filter(Boolean).join(' · ');
-      return `<li data-id="${r.id}"><div class="grow"><div class="t">${esc(t.name || t.ref || 'Traseu fără nume')}</div><div class="muted small">${esc(t.from ? t.from + ' → ' + (t.to || '') : '')} ${esc(meta)}</div></div></li>`;
+      const o = parseOsmc(r.tags['osmc:symbol']);
+      return `<li data-id="${r.id}">${osmcSvg(o, 26)}<div class="grow"><div class="t">${esc(r.tags.name || r.tags.ref || 'Traseu fără nume')}</div><div class="muted small">${esc(osmcLabel(o) || 'marcaj necunoscut')}${r.tags.distance ? ' · ' + esc(r.tags.distance) + ' km' : ''}</div></div></li>`;
     }).join('')}</ul>`;
     $$('#sheet li[data-id]').forEach((li) => li.addEventListener('click', () => showTrail(list.find((r) => r.id === +li.dataset.id))));
   } catch {
@@ -466,26 +552,46 @@ async function findTrails(ll) {
 }
 
 async function showTrail(r) {
-  const t = r.tags;
-  openSheet(`<h2>${esc(t.name || t.ref || 'Traseu')}</h2><p class="muted">Încarc traseul…</p>`, 'trail');
+  openSheet(`<h2>${esc(r.tags.name || r.tags.ref || 'Traseu')}</h2><p class="muted">Încarc traseul…</p>`, 'trail');
   try {
-    const lines = await hikingRouteGeometry(r.id);
+    const { tags, ways: tw } = await hikingRouteGeometry(r.id);
+    const t = { ...r.tags, ...tags };
+    const o = parseOsmc(t['osmc:symbol']);
+    const lines = tw.map((w) => w.geom);
     hikeSelLayer.clearLayers();
     let len = 0;
-    for (const l of lines) for (let i = 1; i < l.length; i++) len += haversine(l[i - 1], l[i]);
-    const pl = L.polyline(lines, { color: '#e65100', weight: 6, opacity: 0.9 }).addTo(hikeSelLayer);
+    const bySac = {};
+    for (const w of tw) {
+      let d = 0;
+      for (let i = 1; i < w.geom.length; i++) d += haversine(w.geom[i - 1], w.geom[i]);
+      len += d;
+      const k = w.tags.sac_scale && SAC[w.tags.sac_scale] ? w.tags.sac_scale : 'unknown';
+      bySac[k] = (bySac[k] || 0) + d;
+    }
+    L.polyline(lines, { color: '#000', weight: 11, opacity: 0.35, interactive: false }).addTo(hikeSelLayer);
+    const pl = L.polyline(lines, { color: COLORS[o?.way] || '#e65100', weight: 7, opacity: 0.95, interactive: false }).addTo(hikeSelLayer);
     map.fitBounds(pl.getBounds(), { padding: [30, 30] });
-    // Nearest trail point to the user / map center, for walking there.
     const ref = refPoint();
     let near = lines[0][0], nd = Infinity;
     for (const l of lines) for (const p of l) { const d = haversine(ref, p); if (d < nd) { nd = d; near = p; } }
+    const sacRows = [...Object.keys(SAC), 'unknown'].filter((k) => bySac[k]).map((k) => {
+      const s = SAC[k];
+      const pct = Math.round((bySac[k] / len) * 100);
+      return `<div class="sacrow"><span class="sac" style="background:${s ? s.c : '#9e9e9e'}"></span><span class="grow">${s ? s.t + ' ' + s.ro : 'Nemarcat în OSM'}</span><span class="muted small">${fmtDist(bySac[k])} · ${pct}%</span></div>`;
+    }).join('');
     const rows = [
+      ['Marcaj', o ? osmcLabel(o) : ''],
       ['Lungime', t.distance ? `${t.distance} km (oficial)` : fmtDist(len)],
-      ['De la', t.from], ['Până la', t.to], ['Marcaj', t['osmc:symbol']], ['Durată', t.duration],
-      ['Dificultate', t.sac_scale || t.difficulty], ['Administrator', t.operator], ['Notă', t.description || t.note],
+      ['De la', t.from], ['Până la', t.to],
+      ['Durată', t.duration ? `${t.duration} (din OSM)` : null],
+      ['Administrator', t.operator], ['Notă', t.description || t.note],
     ].filter(([, v]) => v);
-    $('#sheet-body').innerHTML = `<h2>${esc(t.name || t.ref || 'Traseu')}</h2>
-      <table class="tags">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join('')}</table>
+    $('#sheet-body').innerHTML = `<div class="d-head">${osmcSvg(o, 40)}<div><h2>${esc(t.name || t.ref || 'Traseu')}</h2><div class="muted">${esc(t.network === 'lwn' ? 'traseu local' : t.network === 'rwn' ? 'traseu regional' : t.network === 'nwn' ? 'traseu național' : t.network === 'iwn' ? 'traseu internațional' : '')}</div></div></div>
+      <table class="tags">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join('')}
+        ${t.duration ? '' : '<tr><th>Durată</th><td id="tr-dur"><span class="muted">se calculează…</span></td></tr>'}
+        <tr><th>Altitudine</th><td id="tr-alt"><span class="muted">se calculează…</span></td></tr></table>
+      <h3>Dificultate pe porțiuni</h3>${sacRows}
+      <p class="muted small">Atinge o porțiune pe hartă ca să vezi dificultatea și durata ei. Durata estimată folosește regula standard de drumeție: 4 km/h pe plat, 300 m/h la urcare, 500 m/h la coborâre.</p>
       <div class="d-actions">
         <button class="btn primary" id="tr-go">Du-mă la cel mai apropiat punct</button>
         <button class="btn" id="tr-wx">Vremea</button>
@@ -495,6 +601,15 @@ async function showTrail(r) {
       <a href="https://www.openstreetmap.org/relation/${r.id}" target="_blank" rel="noopener">Vezi în OpenStreetMap</a></div>`;
     $('#tr-go').onclick = () => { S.stops = [{ ll: near, label: 'Început traseu: ' + (t.name || t.ref || '') }]; computeRoute(); };
     $('#tr-wx').onclick = (e) => showWeather(near[0], near[1], $('#tr-wxbox'), e.target);
+    trailEstimate(lines).then((c) => {
+      const d = $('#tr-dur');
+      if (d) d.innerHTML = `≈ ${fmtHours(c.hours)} <span class="muted">(estimat, fără pauze)</span>`;
+      const a = $('#tr-alt');
+      if (a) a.textContent = `${c.min}–${c.max} m · urcare totală ${c.up} m, coborâre ${c.down} m`;
+    }).catch(() => {
+      const d = $('#tr-dur'); if (d) d.textContent = 'necunoscută';
+      const a = $('#tr-alt'); if (a) a.textContent = 'nu a putut fi citită';
+    });
   } catch {
     $('#sheet-body').innerHTML = '<p class="muted">Nu am putut încărca traseul.</p>';
   }

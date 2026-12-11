@@ -17,6 +17,7 @@ export const OVERPASS = [
 export const VALHALLA = 'https://valhalla1.openstreetmap.de';
 export const NOMINATIM = 'https://nominatim.openstreetmap.org';
 export const OPEN_METEO = 'https://api.open-meteo.com/v1/forecast';
+export const OPEN_METEO_ELEV = 'https://api.open-meteo.com/v1/elevation';
 export const COMMONS_API = 'https://commons.wikimedia.org/w/api.php';
 export const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
 

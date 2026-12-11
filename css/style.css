@@ -151,3 +151,9 @@ body.sheet-open #speedo { display: none; }
 .rsearch { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .rsearch input { flex: 1; font-size: 16px; padding: 9px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
 .rsearch .rres { flex-basis: 100%; max-height: 220px; overflow: auto; margin: 0; }
+.tsym { display: flex; gap: 2px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
+.trow { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+.sac { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.sacrow { display: flex; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.sacrow .grow { flex: 1; }
+.trail-pop table.tags { font-size: 13px; }

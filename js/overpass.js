@@ -145,9 +145,13 @@ export async function hikingRoutesNear(lat, lon, radius = 60) {
 }
 
 export async function hikingRouteGeometry(id) {
-  const q = `[out:json][timeout:30];rel(${id});way(r);out geom;`;
+  const q = `[out:json][timeout:30];rel(${id});out tags;way(r);out tags geom;`;
   const res = await overpass(q, 35000);
-  return (res.elements || []).filter((w) => w.geometry).map((w) => w.geometry.map((p) => [p.lat, p.lon]));
+  const els = res.elements || [];
+  return {
+    tags: els.find((e) => e.type === 'relation')?.tags || {},
+    ways: els.filter((w) => w.type === 'way' && w.geometry).map((w) => ({ tags: w.tags || {}, geom: w.geometry.map((p) => [p.lat, p.lon]) })),
+  };
 }
 
 // ---------- POIs near a route ----------

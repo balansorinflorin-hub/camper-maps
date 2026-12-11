@@ -1,5 +1,5 @@
 // In-app check that every external service answers from this browser (incl. CORS).
-import { OVERPASS, VALHALLA, NOMINATIM, OPEN_METEO, COMMONS_API, WIKIDATA_API, BASE_LAYERS, HIKING_OVERLAY } from './config.js';
+import { OPEN_METEO_ELEV, OVERPASS, VALHALLA, NOMINATIM, OPEN_METEO, COMMONS_API, WIKIDATA_API, BASE_LAYERS, HIKING_OVERLAY } from './config.js';
 import { fetchJSON, esc } from './util.js';
 
 const Q = '[out:json][timeout:25];nwr[amenity=sanitary_dump_station](45.5,25.4,45.8,25.8);out center tags;';
@@ -29,6 +29,16 @@ const CHECKS = [
     const r = await fetchJSON(routeUrl(c), {}, 40000);
     return `Brașov → Sibiu ${r.trip.summary.length.toFixed(0)} km, „${r.trip.legs[0].maneuvers[0].instruction}”`;
   }]),
+  ['Trasee marcate (OSM, zona Bucegi)', async () => {
+    const r = await fetchJSON(OVERPASS[0], { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'data=' + encodeURIComponent('[out:json][timeout:40][bbox:45.35,25.40,45.50,25.55];rel[route~"^(hiking|foot)$"];out tags;') }, 45000);
+    const withMark = r.elements.filter((e) => e.tags?.['osmc:symbol']).length;
+    return `${r.elements.length} trasee, ${withMark} cu marcaj (osmc:symbol)`;
+  }],
+  ['Altitudine (Open-Meteo)', async () => {
+    const r = await fetchJSON(`${OPEN_METEO_ELEV}?latitude=45.4453&longitude=25.4632`, {}, 15000);
+    return `Vârful Omu: ${r.elevation[0]} m`;
+  }],
   ['Căutare locuri (Nominatim)', async () => {
     const r = await fetchJSON(`${NOMINATIM}/search?format=jsonv2&limit=1&countrycodes=ro,md&q=Sibiu`, {}, 15000);
     return r[0]?.display_name || 'fără rezultat';
