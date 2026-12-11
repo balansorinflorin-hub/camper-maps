@@ -5,6 +5,7 @@ import { tilesForBounds, loadPois, loadRestrictions, hikingRoutesNear, hikingRou
 import { route as calcRoute, sampleShape, maneuverGlyph } from './routing.js';
 import { Navigator, unlockAudio, beep, speak } from './nav.js';
 import { SpeedWatcher } from './speed.js';
+import { runDiagnostics } from './diag.js';
 import { detailsHTML, findPhotos, photosHTML, weatherHTML, poiTitle } from './details.js';
 
 // ---------------- State ----------------
@@ -215,7 +216,12 @@ const panels = {
       <p class="muted small">Traseele ocolesc podurile joase, drumurile înguste și limitele de tonaj din OpenStreetMap. Peste 3,5 t se aplică limitele de viteză pentru categoria C.</p>
       <h3>Avertizare viteză</h3>
       <label class="chk"><input type="checkbox" id="s-sound" ${S.overSound ? 'checked' : ''}> Sunet când depășesc limita legală</label>
-      <p class="muted small">Limita vine din OpenStreetMap când e marcată. Altfel e estimată după tipul drumului (localitate 50, drum național 90, drum european 100, drum expres 120, autostradă 130; în Moldova 50/90). Cercul punctat înseamnă limită estimată. Verifică mereu indicatoarele.</p>`, 'settings');
+      <p class="muted small">Limita vine din OpenStreetMap când e marcată. Altfel e estimată după tipul drumului (localitate 50, drum național 90, drum european 100, drum expres 120, autostradă 130; în Moldova 50/90). Cercul punctat înseamnă limită estimată. Verifică mereu indicatoarele.</p>
+      <h3>Servicii externe</h3>
+      <p class="muted small">Verifică de pe telefonul tău că toate sursele de date răspund (hărți, puncte de interes, rutare, căutare, vreme, poze).</p>
+      <button class="btn" id="s-diag" type="button">Verifică serviciile</button>
+      <div id="diagbox"></div>`, 'settings');
+    $('#s-diag').onclick = () => runDiagnostics($('#diagbox'));
     const save = () => {
       S.vehicle = {
         preset: $('#v-preset').value,

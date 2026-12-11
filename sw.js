@@ -1,7 +1,7 @@
 // Network-first cache of the app shell only (map tiles and data are not cached).
-const CACHE = 'cm-shell-v2';
+const CACHE = 'cm-shell-v3';
 const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/config.js', 'js/util.js', 'js/overpass.js',
-  'js/routing.js', 'js/nav.js', 'js/speed.js', 'js/details.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
+  'js/routing.js', 'js/nav.js', 'js/speed.js', 'js/details.js', 'js/diag.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
   'vendor/leaflet.markercluster.js', 'vendor/MarkerCluster.css', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
