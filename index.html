@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14532d">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Camper Maps</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="vendor/MarkerCluster.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="map"></div>
+
+  <form id="search" autocomplete="off">
+    <input id="q" type="search" placeholder="Caută loc, oraș, adresă…" aria-label="Caută">
+    <button type="submit" aria-label="Caută">⌕</button>
+    <ul id="results" hidden></ul>
+  </form>
+
+  <div id="status" hidden></div>
+
+  <div id="navbar" hidden>
+    <div class="nb-glyph" id="nb-glyph">⬆</div>
+    <div class="nb-main">
+      <div class="nb-dist" id="nb-dist"></div>
+      <div class="nb-text" id="nb-text"></div>
+    </div>
+    <div class="nb-side">
+      <div id="nb-remaining"></div>
+      <button id="nb-mute" class="btn small" type="button">Sunet</button>
+      <button id="nb-stop" class="btn small danger" type="button">Stop</button>
+    </div>
+  </div>
+
+  <div id="speedo" hidden>
+    <div class="sp-cur"><b id="sp-val">–</b><span>km/h</span></div>
+    <div class="sp-limit" id="sp-limit" title="Limita legală">–</div>
+    <div class="sp-road" id="sp-road"></div>
+  </div>
+
+  <nav id="fabs">
+    <button data-panel="filters" title="Puncte de interes">POI</button>
+    <button data-panel="nearby" title="Cele mai apropiate">Lângă<br>mine</button>
+    <button data-panel="route" title="Traseu">Traseu</button>
+    <button id="fab-speed" title="Vitezometru">km/h</button>
+    <button id="fab-restr" title="Restricții de gabarit">Gabarit</button>
+    <button id="fab-hike" title="Trasee turistice pe jos">Trasee</button>
+    <button data-panel="layers" title="Hărți">Hartă</button>
+    <button data-panel="settings" title="Vehicul și setări">Vehicul</button>
+    <button id="fab-locate" class="locate" title="Locația mea">◎</button>
+  </nav>
+
+  <section id="sheet" hidden aria-live="polite">
+    <div class="grab"></div>
+    <button id="sheet-close" type="button" aria-label="Închide">✕</button>
+    <div id="sheet-body"></div>
+  </section>
+
+  <div id="toast" hidden></div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="vendor/leaflet.markercluster.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
