@@ -1,6 +1,6 @@
 // OpenStreetMap data through the Overpass API.
 import { OVERPASS, CATEGORIES, categorize } from './config.js';
-import { fetchJSON, parseOsmNumber } from './util.js';
+import { fetchJSON, parseOsmNumber, distToSegment } from './util.js';
 
 let endpointIdx = 0;
 
@@ -97,7 +97,36 @@ export async function loadRestrictions(b, v) {
   const q = `[out:json][timeout:40][bbox:${bbox}];(
     nwr[maxheight];nwr["maxheight:physical"];nwr[maxweight];nwr[maxwidth];nwr["maxwidth:physical"];nwr[maxlength];nwr[maxaxleload];
   );out center tags;`;
-  const res = await overpass(q, 50000);
+  return violations(await overpass(q, 50000), v);
+}
+
+/**
+ * Restrictions the vehicle violates that the route actually uses: a way whose nodes lie on the
+ * route (not a road that merely crosses it), or a node (barrier, sign) on the route.
+ */
+export async function restrictionsOnRoute(points, shape, v) {
+  const coords = points.map((p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join(',');
+  const f = `[~"^max(height|weight|width|length)"~"."](around:25,${coords})`;
+  const q = `[out:json][timeout:120];(way${f};node${f};);out tags geom;`;
+  const res = await overpass(q, 130000);
+  const near = (p, tol) => {
+    for (let i = 1; i < shape.length; i++) if (distToSegment(p, shape[i - 1], shape[i]).d < tol) return true;
+    return false;
+  };
+  res.elements = (res.elements || []).filter((el) => {
+    if (el.type === 'node') return near([el.lat, el.lon], 12);
+    const g = (el.geometry || []).map((p) => [p.lat, p.lon]);
+    if (g.length < 2) return false;
+    // Way used by the route: at least two of its nodes lie on the route (a crossing road has one).
+    let on = 0, mid = null;
+    for (const p of g) if (near(p, 15)) { on++; mid = mid || p; if (on >= 2) break; }
+    if (mid) el.center = { lat: mid[0], lon: mid[1] };
+    return on >= 2;
+  });
+  return violations(res, v);
+}
+
+function violations(res, v) {
   const out = [];
   for (const el of res.elements || []) {
     const t = el.tags || {};

@@ -157,3 +157,5 @@ body.sheet-open #speedo { display: none; }
 .sacrow { display: flex; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .sacrow .grow { flex: 1; }
 .trail-pop table.tags { font-size: 13px; }
+.alert.ok { background: light-dark(#e3f4e5, #17361d); color: light-dark(#1b5e20, #a5d6a7); font-weight: 500; }
+.alert .list li { cursor: pointer; padding: 6px 0; }

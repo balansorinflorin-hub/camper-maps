@@ -1,7 +1,7 @@
 // Camper Maps: main UI.
 import { REGION, CATEGORIES, CAT_BY_ID, BASE_LAYERS, HIKING_OVERLAY, VEHICLE_PRESETS, NOMINATIM } from './config.js';
 import { $, $$, esc, haversine, store, fmtDist, fmtTime, toast, fetchJSON } from './util.js';
-import { tilesForBounds, loadPois, loadRestrictions, hikingRoutesNear, hikingRouteGeometry, poisAlongRoute } from './overpass.js';
+import { tilesForBounds, loadPois, loadRestrictions, restrictionsOnRoute, hikingRoutesNear, hikingRouteGeometry, poisAlongRoute } from './overpass.js';
 import { route as calcRoute, sampleShape, maneuverGlyph } from './routing.js';
 import { Navigator, unlockAudio, beep, speak } from './nav.js';
 import { SpeedWatcher } from './speed.js';
@@ -657,7 +657,8 @@ function renderRoutePanel() {
     </div>
     ${r ? `
       <div class="routes">${S.routes.map((x, i) => `<div class="rt ${i === S.sel ? 'sel' : ''}" data-r="${i}"><b>${fmtTime(x.timeS)}</b> · ${x.lengthKm.toFixed(1).replace('.', ',')} km
-        <span class="muted small">${i ? 'alternativă' : 'recomandat'}${x.hasToll ? ' · cu taxă' : ''}${x.hasHighway ? ' · autostradă' : ''}</span></div>`).join('')}</div>
+        <span class="muted small">${i ? 'alternativă' : 'recomandat'}${x.hasToll ? ' · cu taxă' : ''}${x.hasHighway ? ' · autostradă' : ''}${Array.isArray(x.restr) ? (x.restr.length ? ' · ⚠ restricții gabarit' : ' · ✓ gabarit') : ''}</span></div>`).join('')}</div>
+      ${restrHTML(r)}
       ${r.warnings.length ? `<div class="alert warn">${r.warnings.map(esc).join('<br>')}</div>` : ''}
       <div class="row">
         <button class="btn primary" id="r-go">Pornește navigația</button>
@@ -710,6 +711,11 @@ function renderRoutePanel() {
   const clr = $('#r-clear');
   if (clr) clr.onclick = () => { S.stops = []; S.start = null; S.routes = []; routeLayer.clearLayers(); renderWaypoints(); renderRoutePanel(); };
   $$('#sheet [data-r]').forEach((d) => d.addEventListener('click', () => { S.sel = +d.dataset.r; drawRoutes(); renderRoutePanel(); }));
+  $$('#sheet [data-rx]').forEach((li) => li.addEventListener('click', () => {
+    const x = S.routes[S.sel].restr[+li.dataset.rx];
+    map.setView([x.lat, x.lon], 17);
+    L.popup().setLatLng([x.lat, x.lon]).setContent(`<b>Restricție</b><br>${x.probs.map(esc).join('<br>')}`).openOn(map);
+  }));
   const go = $('#r-go');
   if (go) go.onclick = startNav;
   const along = $('#r-along');
@@ -736,6 +742,7 @@ async function computeRoute() {
     S.routes = await calcRoute([from, ...S.stops.map((s) => s.ll)], S.mode, S.vehicle, S.routeOpts);
     S.sel = 0;
     drawRoutes(true);
+    if (S.mode === 'vehicle') S.routes.forEach(checkRouteRestrictions);
   } catch (e) {
     S.routes = [];
     let msg = 'Nu am putut calcula traseul.';
@@ -757,6 +764,26 @@ function drawRoutes(fit) {
   L.polyline(r.shape, { color: '#0d47a1', weight: 9, opacity: 0.35 }).addTo(routeLayer);
   const main = L.polyline(r.shape, { color: S.mode === 'foot' ? '#e65100' : '#1e88e5', weight: 5, opacity: 0.95 }).addTo(routeLayer);
   if (fit) map.fitBounds(main.getBounds(), { padding: [40, 40] });
+}
+
+/** Double-check the computed route against OSM size/weight limits for this vehicle. */
+async function checkRouteRestrictions(r) {
+  r.restr = 'checking';
+  const v = { ...S.vehicle };
+  try {
+    const pts = sampleShape(r.shape, Math.max(150, (r.lengthKm * 1000) / 1500), 1600);
+    r.restr = await restrictionsOnRoute(pts, r.shape, v);
+  } catch { r.restr = 'error'; }
+  if (sheetCtx === 'route' && S.routes.includes(r)) renderRoutePanel();
+  if (Array.isArray(r.restr) && r.restr.length && r === S.routes[S.sel]) toast('Atenție: pe traseu există restricții de gabarit pentru vehiculul tău. Vezi detaliile la Traseu.', 7000);
+}
+function restrHTML(r) {
+  if (S.mode !== 'vehicle' || !r.restr) return '';
+  if (r.restr === 'checking') return '<p class="muted small">Verific restricțiile de gabarit de pe traseu…</p>';
+  if (r.restr === 'error') return '<p class="muted small">Nu am putut verifica restricțiile de pe traseu (server ocupat). Traseul a fost calculat oricum ținând cont de gabarit.</p>';
+  if (!r.restr.length) return `<div class="alert ok">Fără restricții de gabarit pe traseu pentru ${S.vehicle.height} m × ${S.vehicle.width} m × ${S.vehicle.length} m, ${S.vehicle.weight} t (verificat în OpenStreetMap).</div>`;
+  return `<div class="alert bad">Traseul trece prin ${r.restr.length} ${r.restr.length === 1 ? 'loc' : 'locuri'} unde vehiculul tău nu are voie sau nu încape. Probabil nu există altă cale. Atinge pentru a vedea locul:
+    <ul class="list">${r.restr.map((x, i) => `<li data-rx="${i}"><span class="grow">${x.probs.map(esc).join(', ')}${x.name ? ' · ' + esc(x.name) : ''}</span></li>`).join('')}</ul></div>`;
 }
 
 async function showAlongRoute(btn) {

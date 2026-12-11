@@ -1,6 +1,30 @@
 // In-app check that every external service answers from this browser (incl. CORS).
 import { OPEN_METEO_ELEV, OVERPASS, VALHALLA, NOMINATIM, OPEN_METEO, COMMONS_API, WIKIDATA_API, BASE_LAYERS, HIKING_OVERLAY } from './config.js';
-import { fetchJSON, esc } from './util.js';
+import { fetchJSON, esc, distToSegment, fmtDist } from './util.js';
+import { overpass } from './overpass.js';
+import { route } from './routing.js';
+
+/**
+ * Real-world proof that routing respects vehicle height: take a real low underpass from OSM
+ * (Bucharest area), route along it with a low car and with a tall camper, and compare.
+ */
+async function heightRoutingCheck() {
+  const res = await overpass('[out:json][timeout:40][bbox:44.36,25.98,44.52,26.25];way[highway~"^(primary|secondary|tertiary|residential|unclassified)$"][maxheight~"^[23](\\.[0-9]+)?$"][oneway!=yes];out tags geom 10;', 45000);
+  const way = (res.elements || []).find((w) => w.geometry && w.geometry.length >= 2);
+  if (!way) throw new Error('niciun pasaj jos găsit în OSM pentru test');
+  const g = way.geometry.map((p) => [p.lat, p.lon]);
+  const maxh = parseFloat(way.tags.maxheight);
+  const mid = g[Math.floor(g.length / 2)];
+  const uses = (shape) => shape.some((p, i) => i && distToSegment(mid, shape[i - 1], p).d < 12);
+  const base = { width: 1.8, length: 4.5, weight: 1.8 };
+  const pts = [g[0], g[g.length - 1]];
+  const [low] = await route(pts, 'vehicle', { ...base, height: 1.6 }, {});
+  const [high] = await route(pts, 'vehicle', { ...base, height: maxh + 0.8 }, {});
+  const name = way.tags.name || way.tags.ref || 'drum fără nume';
+  if (uses(high.shape)) throw new Error(`traseul pentru ${maxh + 0.8} m trece totuși pe ${name} (max ${maxh} m)`);
+  return `${name}, max ${maxh} m: mașină 1,6 m ${uses(low.shape) ? 'trece pe acolo' : 'ocolește'} (${fmtDist(low.lengthKm * 1000)}); vehicul ${(maxh + 0.8).toFixed(1)} m ocolește (${fmtDist(high.lengthKm * 1000)})`;
+}
+
 
 const Q = '[out:json][timeout:25];nwr[amenity=sanitary_dump_station](45.5,25.4,45.8,25.8);out center tags;';
 const routeUrl = (costing) => `${VALHALLA}/route?json=${encodeURIComponent(JSON.stringify({
@@ -29,6 +53,7 @@ const CHECKS = [
     const r = await fetchJSON(routeUrl(c), {}, 40000);
     return `Brașov → Sibiu ${r.trip.summary.length.toFixed(0)} km, „${r.trip.legs[0].maneuvers[0].instruction}”`;
   }]),
+  ['Rutare ține cont de înălțime (test real)', heightRoutingCheck],
   ['Trasee marcate (OSM, zona Bucegi)', async () => {
     const r = await fetchJSON(OVERPASS[0], { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: 'data=' + encodeURIComponent('[out:json][timeout:40][bbox:45.35,25.40,45.50,25.55];rel[route~"^(hiking|foot)$"];out tags;') }, 45000);
@@ -68,7 +93,7 @@ export async function runDiagnostics(el) {
       const msg = await fn();
       li.querySelector('.small').textContent = `✅ ${msg} (${Math.round(performance.now() - t0)} ms)`;
     } catch (e) {
-      li.querySelector('.small').textContent = `❌ ${e.message || 'eroare'}${e.status ? '' : ' (posibil blocat CORS sau fără internet)'}`;
+      li.querySelector('.small').textContent = `❌ ${e.message || 'eroare'}${/fetch|Load failed|NetworkError/i.test(e.message) ? ' (blocat CORS sau fără internet)' : e.name === 'AbortError' ? ' (prea lent)' : ''}`;
     }
   }));
 }

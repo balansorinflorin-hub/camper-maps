@@ -15,8 +15,9 @@ export async function route(points, mode, v, opts = {}) {
     costing = 'pedestrian';
     costing_options = { pedestrian: { use_hills: 0.5, max_hiking_difficulty: 6 } };
   } else {
+    // Vehicle dimensions are hard restrictions in Valhalla (maxheight/maxwidth/maxlength/maxweight in OSM).
     const common = {
-      height: v.height, width: v.width,
+      height: v.height, width: v.width, length: v.length, weight: v.weight,
       use_tolls: opts.avoidTolls ? 0 : 0.5,
       use_highways: opts.avoidHighways ? 0 : 1,
       exclude_unpaved: !!opts.avoidUnpaved,
@@ -25,7 +26,7 @@ export async function route(points, mode, v, opts = {}) {
       costing = 'truck';
       costing_options = {
         truck: {
-          ...common, length: v.length, weight: v.weight, axle_load: Math.max(2, v.weight / 2),
+          ...common, axle_load: Math.max(2, v.weight / 2),
           axle_count: 2, hazmat: false,
           // A motorhome is not a lorry: don't punish small roads as much as for a truck.
           low_class_penalty: 5, hgv_no_access_penalty: 300,
