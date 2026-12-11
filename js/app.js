@@ -1,13 +1,13 @@
 // Camper Maps: main UI.
-import { REGION, CATEGORIES, CAT_BY_ID, BASE_LAYERS, HIKING_OVERLAY, VEHICLE_PRESETS, NOMINATIM } from './config.js?v=20261211223622';
-import { $, $$, esc, haversine, store, fmtDist, fmtTime, toast, fetchJSON } from './util.js?v=20261211223622';
-import { tilesForBounds, loadPois, loadRestrictions, restrictionsOnRoute, hikingRoutesNear, hikingRouteGeometry, poisAlongRoute } from './overpass.js?v=20261211223622';
-import { route as calcRoute, sampleShape, maneuverGlyph } from './routing.js?v=20261211223622';
-import { Navigator, unlockAudio, beep, speak } from './nav.js?v=20261211223622';
-import { SpeedWatcher } from './speed.js?v=20261211223622';
-import { runDiagnostics } from './diag.js?v=20261211223622';
-import { loadTrailsFor, getRel, allWays, wayLength, sectionPopupHTML, sectionEstimate, trailEstimate, osmcSvg, osmcLabel, parseOsmc, fmtHours, SAC, COLORS } from './trails.js?v=20261211223622';
-import { detailsHTML, findPhotos, photosHTML, weatherHTML, poiTitle } from './details.js?v=20261211223622';
+import { REGION, CATEGORIES, CAT_BY_ID, BASE_LAYERS, HIKING_OVERLAY, VEHICLE_PRESETS, NOMINATIM } from './config.js?v=20261211223758';
+import { $, $$, esc, haversine, store, fmtDist, fmtTime, toast, fetchJSON } from './util.js?v=20261211223758';
+import { tilesForBounds, loadPois, loadRestrictions, restrictionsOnRoute, hikingRoutesNear, hikingRouteGeometry, poisAlongRoute } from './overpass.js?v=20261211223758';
+import { route as calcRoute, sampleShape, maneuverGlyph } from './routing.js?v=20261211223758';
+import { Navigator, unlockAudio, beep, speak } from './nav.js?v=20261211223758';
+import { SpeedWatcher } from './speed.js?v=20261211223758';
+import { runDiagnostics } from './diag.js?v=20261211223758';
+import { loadTrailsFor, getRel, allWays, wayLength, sectionPopupHTML, sectionEstimate, trailEstimate, osmcSvg, osmcLabel, parseOsmc, fmtHours, SAC, COLORS } from './trails.js?v=20261211223758';
+import { detailsHTML, findPhotos, photosHTML, weatherHTML, poiTitle } from './details.js?v=20261211223758';
 
 // ---------------- State ----------------
 const S = {

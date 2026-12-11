@@ -1,6 +1,6 @@
 // OpenStreetMap data through the Overpass API.
-import { OVERPASS, CATEGORIES, categorize } from './config.js?v=20261211223622';
-import { fetchJSON, parseOsmNumber, distToSegment } from './util.js?v=20261211223622';
+import { OVERPASS, CATEGORIES, categorize } from './config.js?v=20261211223758';
+import { fetchJSON, parseOsmNumber, distToSegment } from './util.js?v=20261211223758';
 
 let endpointIdx = 0;
 
@@ -18,6 +18,26 @@ function release() {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * One request to one Overpass server. Short queries go by GET (survives redirects, which turn a POST
+ * into an empty query answered in XML); long ones by POST. A non-JSON answer becomes a readable error.
+ */
+export async function overpassRequest(url, query, timeoutMs = 40000) {
+  const enc = encodeURIComponent(query);
+  const opts = enc.length < 6000 ? {} : { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + enc };
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(opts.method ? url : `${url}?data=${enc}`, { ...opts, signal: ctrl.signal });
+    const text = await r.text();
+    if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status} ${errText(text)}`), { status: r.status });
+    try { return JSON.parse(text); } catch { throw new Error(`răspuns ne-JSON: ${errText(text)}`); }
+  } finally {
+    clearTimeout(t);
+  }
+}
+const errText = (t) => (t.match(/<remark>([^<]+)/)?.[1] || t.match(/<p><strong[^>]*>[^<]*<\/strong>([^<]+)/)?.[1] || t.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim().slice(0, 160);
+
 /** Run an Overpass QL query: queued, rotating endpoints on failure, one retry round after a pause. */
 export async function overpass(query, timeoutMs = 40000) {
   await slot();
@@ -28,11 +48,7 @@ export async function overpass(query, timeoutMs = 40000) {
       for (let i = 0; i < OVERPASS.length; i++) {
         const idx = (endpointIdx + i) % OVERPASS.length;
         try {
-          const res = await fetchJSON(OVERPASS[idx], {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: 'data=' + encodeURIComponent(query),
-          }, timeoutMs);
+          const res = await overpassRequest(OVERPASS[idx], query, timeoutMs);
           // Overpass can answer 200 with a runtime error (e.g. timeout) and no data.
           if (res.remark && /runtime error|timed out|out of memory/i.test(res.remark) && !(res.elements || []).length) {
             throw new Error(res.remark);

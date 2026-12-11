@@ -1,6 +1,6 @@
 // Turn-by-turn navigation following a computed route.
-import { distToSegment, fmtDist } from './util.js?v=20261211223622';
-import { maneuverGlyph } from './routing.js?v=20261211223622';
+import { distToSegment, fmtDist } from './util.js?v=20261211223758';
+import { maneuverGlyph } from './routing.js?v=20261211223758';
 
 const OFF_ROUTE_M = 60;
 

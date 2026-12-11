@@ -1,8 +1,8 @@
 // In-app check that every external service answers from this browser (incl. CORS).
-import { OPEN_METEO_ELEV, OVERPASS, VALHALLA, NOMINATIM, OPEN_METEO, COMMONS_API, WIKIDATA_API, BASE_LAYERS, HIKING_OVERLAY } from './config.js?v=20261211223622';
-import { fetchJSON, esc, distToSegment, fmtDist } from './util.js?v=20261211223622';
-import { overpass } from './overpass.js?v=20261211223622';
-import { route } from './routing.js?v=20261211223622';
+import { OPEN_METEO_ELEV, OVERPASS, VALHALLA, NOMINATIM, OPEN_METEO, COMMONS_API, WIKIDATA_API, BASE_LAYERS, HIKING_OVERLAY } from './config.js?v=20261211223758';
+import { fetchJSON, esc, distToSegment, fmtDist } from './util.js?v=20261211223758';
+import { overpass, overpassRequest } from './overpass.js?v=20261211223758';
+import { route } from './routing.js?v=20261211223758';
 
 /**
  * Real-world proof that routing respects vehicle height: take a real low underpass from OSM
@@ -46,8 +46,11 @@ const tileUrl = (t) => t.url.replace('{s}', 'a').replace('{z}', '7').replace('{x
 
 const CHECKS = [
   ...OVERPASS.map((u) => [`Puncte de interes (${new URL(u).host})`, async () => {
-    const r = await fetchJSON(u, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(Q) }, 40000);
-    return `${r.elements.length} puncte de deversare în zona Brașov`;
+    const r = await overpassRequest(u, '[out:json][timeout:25];(nwr[amenity=fuel](45.58,25.52,45.70,25.68);nwr[amenity=sanitary_dump_station](45.3,25.2,46.0,26.0););out tags;', 40000);
+    const fuel = r.elements.filter((e) => e.tags?.amenity === 'fuel').length;
+    const dump = r.elements.length - fuel;
+    if (!fuel) throw new Error('0 benzinării în Brașov: serverul are date lipsă');
+    return `${fuel} benzinării în Brașov, ${dump} puncte de deversare în județ${r.osm3s?.timestamp_osm_base ? ' · date din ' + r.osm3s.timestamp_osm_base.slice(0, 10) : ''}`;
   }]),
   ...['auto', 'truck', 'pedestrian'].map((c) => [`Rutare ${c === 'auto' ? 'mașină' : c === 'truck' ? 'peste 3,5 t' : 'pe jos'}`, async () => {
     const r = await fetchJSON(routeUrl(c), {}, 40000);

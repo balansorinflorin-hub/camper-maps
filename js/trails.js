@@ -1,8 +1,8 @@
 // Marked hiking trails drawn from OpenStreetMap route relations (route=hiking|foot),
 // using their real trail marking (osmc:symbol) and the per-section difficulty (sac_scale).
-import { overpass } from './overpass.js?v=20261211223622';
-import { esc, fmtDist, haversine, fetchJSON } from './util.js?v=20261211223622';
-import { OPEN_METEO_ELEV } from './config.js?v=20261211223622';
+import { overpass } from './overpass.js?v=20261211223758';
+import { esc, fmtDist, haversine, fetchJSON } from './util.js?v=20261211223758';
+import { OPEN_METEO_ELEV } from './config.js?v=20261211223758';
 
 const Z = 11;
 const lon2t = (lon) => Math.floor(((lon + 180) / 360) * 2 ** Z);
