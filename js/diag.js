@@ -1,8 +1,8 @@
 // In-app check that every external service answers from this browser (incl. CORS).
-import { OPEN_METEO_ELEV, OVERPASS, VALHALLA, NOMINATIM, OPEN_METEO, COMMONS_API, WIKIDATA_API, BASE_LAYERS, HIKING_OVERLAY } from './config.js?v=20261211223758';
-import { fetchJSON, esc, distToSegment, fmtDist } from './util.js?v=20261211223758';
-import { overpass, overpassRequest } from './overpass.js?v=20261211223758';
-import { route } from './routing.js?v=20261211223758';
+import { OPEN_METEO_ELEV, OVERPASS, VALHALLA, NOMINATIM, OPEN_METEO, COMMONS_API, WIKIDATA_API, BASE_LAYERS, HIKING_OVERLAY } from './config.js?v=20261212222011';
+import { fetchJSON, esc, distToSegment, fmtDist } from './util.js?v=20261212222011';
+import { overpass, overpassRequest } from './overpass.js?v=20261212222011';
+import { route } from './routing.js?v=20261212222011';
 
 /**
  * Real-world proof that routing respects vehicle height: take a real low underpass from OSM
@@ -84,6 +84,7 @@ const CHECKS = [
     return r.claims?.P18?.length ? 'imagine găsită' : 'fără imagine';
   }],
   ...Object.entries(BASE_LAYERS).map(([k, t]) => [`Hartă: ${k}`, () => tile(tileUrl(t))]),
+  ['Hartă: etichete drumuri peste satelit', () => tile('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/7/45/71')],
   ['Hartă: trasee turistice', () => tile(HIKING_OVERLAY.url.replace('{z}', '12').replace('{x}', '2338').replace('{y}', '1468'))],
 ];
 

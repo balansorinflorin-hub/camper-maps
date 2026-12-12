@@ -33,7 +33,16 @@ export const BASE_LAYERS = {
   },
   Satelit: {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    opts: { maxZoom: 19, attribution: 'Imagini &copy; Esri' },
+    opts: { maxZoom: 19, attribution: 'Imagini &copy; Esri, Maxar, Earthstar Geographics' },
+  },
+  'Satelit cu drumuri și nume': {
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    opts: { maxZoom: 19, attribution: 'Imagini &copy; Esri, Maxar, Earthstar Geographics' },
+    // Transparent label layers drawn on top of the imagery.
+    overlays: [
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+    ],
   },
 };
 

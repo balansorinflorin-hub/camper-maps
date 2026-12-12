@@ -1,13 +1,13 @@
 // Camper Maps: main UI.
-import { REGION, CATEGORIES, CAT_BY_ID, BASE_LAYERS, HIKING_OVERLAY, VEHICLE_PRESETS, NOMINATIM } from './config.js?v=20261211223758';
-import { $, $$, esc, haversine, store, fmtDist, fmtTime, toast, fetchJSON } from './util.js?v=20261211223758';
-import { tilesForBounds, loadPois, loadRestrictions, restrictionsOnRoute, hikingRoutesNear, hikingRouteGeometry, poisAlongRoute } from './overpass.js?v=20261211223758';
-import { route as calcRoute, sampleShape, maneuverGlyph } from './routing.js?v=20261211223758';
-import { Navigator, unlockAudio, beep, speak } from './nav.js?v=20261211223758';
-import { SpeedWatcher } from './speed.js?v=20261211223758';
-import { runDiagnostics } from './diag.js?v=20261211223758';
-import { loadTrailsFor, getRel, allWays, wayLength, sectionPopupHTML, sectionEstimate, trailEstimate, osmcSvg, osmcLabel, parseOsmc, fmtHours, SAC, COLORS } from './trails.js?v=20261211223758';
-import { detailsHTML, findPhotos, photosHTML, weatherHTML, poiTitle } from './details.js?v=20261211223758';
+import { REGION, CATEGORIES, CAT_BY_ID, BASE_LAYERS, HIKING_OVERLAY, VEHICLE_PRESETS, NOMINATIM } from './config.js?v=20261212222011';
+import { $, $$, esc, haversine, store, fmtDist, fmtTime, toast, fetchJSON } from './util.js?v=20261212222011';
+import { tilesForBounds, loadPois, loadRestrictions, restrictionsOnRoute, hikingRoutesNear, hikingRouteGeometry, poisAlongRoute } from './overpass.js?v=20261212222011';
+import { route as calcRoute, sampleShape, maneuverGlyph } from './routing.js?v=20261212222011';
+import { Navigator, unlockAudio, beep, speak } from './nav.js?v=20261212222011';
+import { SpeedWatcher } from './speed.js?v=20261212222011';
+import { runDiagnostics } from './diag.js?v=20261212222011';
+import { loadTrailsFor, getRel, allWays, wayLength, sectionPopupHTML, sectionEstimate, trailEstimate, osmcSvg, osmcLabel, parseOsmc, fmtHours, SAC, COLORS } from './trails.js?v=20261212222011';
+import { detailsHTML, findPhotos, photosHTML, weatherHTML, poiTitle } from './details.js?v=20261212222011';
 
 // ---------------- State ----------------
 const S = {
@@ -40,7 +40,8 @@ const map = L.map('map', {
 L.control.zoom({ position: 'bottomright' }).addTo(map);
 L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
 
-const baseLayers = Object.fromEntries(Object.entries(BASE_LAYERS).map(([k, v]) => [k, L.tileLayer(v.url, v.opts)]));
+const baseLayers = Object.fromEntries(Object.entries(BASE_LAYERS).map(([k, v]) => [k,
+  v.overlays ? L.layerGroup([L.tileLayer(v.url, v.opts), ...v.overlays.map((u) => L.tileLayer(u, { maxZoom: 19 }))]) : L.tileLayer(v.url, v.opts)]));
 (baseLayers[S.base] || baseLayers['Hartă rutieră']).addTo(map);
 const hikingLayer = L.tileLayer(HIKING_OVERLAY.url, HIKING_OVERLAY.opts);
 

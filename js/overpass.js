@@ -1,6 +1,6 @@
 // OpenStreetMap data through the Overpass API.
-import { OVERPASS, CATEGORIES, categorize } from './config.js?v=20261211223758';
-import { fetchJSON, parseOsmNumber, distToSegment } from './util.js?v=20261211223758';
+import { OVERPASS, CATEGORIES, categorize } from './config.js?v=20261212222011';
+import { fetchJSON, parseOsmNumber, distToSegment } from './util.js?v=20261212222011';
 
 let endpointIdx = 0;
 
