@@ -60,6 +60,24 @@ let backend = idb;
 /** Tests replace the storage with a plain object: {get(key), set(key, value)}. */
 export function useBackend(b) { backend = b || idb; }
 
+// ---------- OpenStreetMap snapshot shipped with the app (data/, made by tools/snapshot.mjs) ----------
+let snapIndex = null;
+const snapUrl = (f) => new URL(`../data/${f}`, import.meta.url);
+/** The shipped copy of a tile as {t, data}, or null when the snapshot does not cover it. */
+async function shipped(name, sig, key, emptyData) {
+  if (typeof document === 'undefined') return null; // not in Node tests
+  snapIndex = snapIndex || fetch(snapUrl('index.json'), { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => { snapIndex = null; return null; });
+  const s = (await snapIndex)?.[name];
+  const [x, y] = key.split('/').map(Number);
+  if (!s || s.sig !== sig || x < s.x[0] || x > s.x[1] || y < s.y[0] || y > s.y[1]) return null;
+  s.set = s.set || new Set(s.tiles);
+  if (!s.set.has(key)) return { t: s.t, data: emptyData };
+  try {
+    const r = await fetch(`${snapUrl(`${name}/${key.replace('/', '-')}.json`)}?t=${s.t}`);
+    return r.ok ? { t: s.t, data: await r.json() } : null;
+  } catch { return null; }
+}
+
 /** Remove entries older than MAX_AGE and, beyond `keep`, the oldest ones. */
 export function prune(keep = MAX_ENTRIES) {
   return tx('readwrite', (s) => {
@@ -85,8 +103,8 @@ const RETRY_MIN = 30000, RETRY_MAX = 600000;
  *  isEmpty(data) tells whether a tile has nothing in it.
  */
 export class TileSource {
-  constructor({ name, sig = '', ttl, fetchTile, decode = (d) => d, isEmpty = () => false }) {
-    Object.assign(this, { name, sig: String(sig), ttl, fetchTile, decode, isEmpty });
+  constructor({ name, sig = '', ttl, fetchTile, decode = (d) => d, isEmpty = () => false, emptyData = [] }) {
+    Object.assign(this, { name, sig: String(sig), ttl, fetchTile, decode, isEmpty, emptyData });
     this.mem = new Map(); // key -> {t, data, empty}
     this.fails = new Map(); // key -> {n, until}
     this.inflight = new Map(); // key -> Promise
@@ -103,10 +121,15 @@ export class TileSource {
   async cached(key) {
     const m = this.mem.get(key);
     if (m) return m;
-    const c = await backend.get(`${this.name}:${key}`);
-    if (this.mem.has(key)) return this.mem.get(key);
+    let c = await backend.get(`${this.name}:${key}`);
     // Another signature = saved with other categories: it could look like "nothing here", so ignore it.
-    if (!c || c.sig !== this.sig || !(Date.now() - c.t < MAX_AGE)) return null;
+    if (c && (c.sig !== this.sig || !(Date.now() - c.t < MAX_AGE))) c = null;
+    if (!c || Date.now() - c.t > this.ttl) {
+      const s = await shipped(this.name, this.sig, key, this.emptyData);
+      if (s && (!c || s.t > c.t)) c = s;
+    }
+    if (this.mem.has(key)) return this.mem.get(key);
+    if (!c) return null;
     try { return this.remember(key, { t: c.t, data: this.decode(c.data), empty: this.isEmpty(c.data) }); } catch { return null; }
   }
 

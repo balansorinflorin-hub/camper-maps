@@ -43,6 +43,7 @@ function answer(q) {
 
 (async () => {
   const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/data/')) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{}'); } // synthetic data only
     const f = path.join(root, decodeURIComponent(req.url.split('?')[0]).replace(/\/$/, '/index.html'));
     fs.readFile(f, (e, b) => { res.writeHead(e ? 404 : 200, { 'Content-Type': MIME[f.split('.').pop()] || 'text/plain' }); res.end(e ? '' : b); });
   }).listen(PORT);

@@ -7,4 +7,4 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const www = join(here, 'www');
 rmSync(www, { recursive: true, force: true });
 mkdirSync(www);
-for (const f of ['index.html', 'manifest.webmanifest', 'css', 'js', 'icons', 'vendor']) cpSync(join(here, '..', f), join(www, f), { recursive: true });
+for (const f of ['index.html', 'manifest.webmanifest', 'css', 'js', 'icons', 'vendor', 'data']) cpSync(join(here, '..', f), join(www, f), { recursive: true });

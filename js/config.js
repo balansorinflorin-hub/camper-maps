@@ -9,10 +9,12 @@ export const REGION = {
 };
 
 export const OVERPASS = [
-  'https://overpass-api.de/api/interpreter',
+  // Checked with real queries on 2026-12-22. Both allow use in apps, without a key.
+  'https://ovp.dresel.systems/api/interpreter',
+  'https://maps.vk.com/osm/tools/overpass/api/interpreter',
+  // Reserves: did not answer correctly that day.
   'https://overpass.private.coffee/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass-api.de/api/interpreter',
 ];
 
 export const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -26,6 +28,14 @@ export const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
 export const DEFAULT_BASE = 'Satelit cu drumuri și nume';
 export const DEFAULT_BASE_REV = 1;
 
+// Outside towns Esri has no imagery at zoom 19 ("Map data not yet available"), so 18 is enlarged there.
+// On dense phone screens ask for one zoom level more, drawn at half size: sharp instead of blurred.
+const sharp = (globalThis.devicePixelRatio || 1) >= 2 && !globalThis.navigator?.connection?.saveData;
+const IMAGERY = {
+  maxZoom: 19, attribution: 'Imagini &copy; Esri, Maxar, Earthstar Geographics',
+  ...(sharp ? { tileSize: 128, zoomOffset: 1, maxNativeZoom: 17 } : { maxNativeZoom: 18 }),
+};
+
 export const BASE_LAYERS = {
   'Hartă rutieră': {
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -37,11 +47,11 @@ export const BASE_LAYERS = {
   },
   Satelit: {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    opts: { maxZoom: 19, attribution: 'Imagini &copy; Esri, Maxar, Earthstar Geographics' },
+    opts: IMAGERY,
   },
   'Satelit cu drumuri și nume': {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    opts: { maxZoom: 19, attribution: 'Imagini &copy; Esri, Maxar, Earthstar Geographics' },
+    opts: IMAGERY,
     // Transparent label layers drawn on top of the imagery.
     overlays: [
       'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',

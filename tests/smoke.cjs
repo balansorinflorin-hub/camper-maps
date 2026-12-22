@@ -42,7 +42,7 @@ function valhalla(req) {
   };
   return { trip: trip(), alternates: req.alternates ? [{ trip: trip() }] : [] };
 }
-const M = { variants: false, restrictionDelay: 0, routeFail: null, routes: [], slowPhotos: false, restr: [] };
+const M = { data: {}, overpassDown: false, variants: false, restrictionDelay: 0, routeFail: null, routes: [], slowPhotos: false, restr: [] };
 const way = (id, tags, geom) => ({ type: 'way', id, tags, geometry: geom.map(([lat, lon]) => ({ lat, lon })) });
 function overpass(q) {
   if (/is_in\(/.test(q) || /way\(around:\d+,[^)]*\)\[highway/.test(q)) {
@@ -77,6 +77,9 @@ function stub() {
 
 (async () => {
   const server = http.createServer((q, r) => {
+    // The real snapshot must not mix with the synthetic places: serve only what a test puts in M.data.
+    const d = q.url.match(/^\/data\/([^?]+)/);
+    if (d) { r.writeHead(200, { 'Content-Type': 'application/json' }); return r.end(JSON.stringify(M.data[d[1]] || {})); }
     const f = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));
     if (!f.startsWith(path.resolve(ROOT)) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); }
     r.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r);
@@ -87,7 +90,7 @@ function stub() {
   const browser = await chromium.launch();
   const errors = [], unknown = new Set(), tiles = new Set();
 
-  async function open({ view = { c: A, z: 15 }, saved = {}, viewport = { width: 360, height: 740 }, scheme = 'light' } = {}) {
+  async function open({ expectErrors = false, view = { c: A, z: 15 }, saved = {}, viewport = { width: 360, height: 740 }, scheme = 'light' } = {}) {
     const ctx = await browser.newContext({ viewport, hasTouch: true, isMobile: true, deviceScaleFactor: 1, colorScheme: scheme, locale: 'ro-RO', serviceWorkers: 'block' });
     await ctx.addInitScript(stub);
     await ctx.addInitScript((s) => { if (!localStorage.getItem('seeded')) { localStorage.setItem('seeded', '1'); for (const k in s) localStorage.setItem('cm.' + k, JSON.stringify(s[k])); } }, { view, ...saved });
@@ -96,6 +99,7 @@ function stub() {
       const json = (body, status = 200) => rt.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
       if (/arcgisonline|tile\.openstreetmap|opentopomap|waymarkedtrails/.test(u.hostname)) { tiles.add(u.hostname + u.pathname.replace(/\/\d+\/\d+\/\d+.*/, '')); return rt.fulfill({ contentType: 'image/png', body: PNG }); }
       if (/interpreter/.test(u.pathname)) {
+        if (M.overpassDown) return json({}, 504);
         const q = u.searchParams.get('data') || new URLSearchParams(rt.request().postData()).get('data') || '';
         if (/\bmax/.test(q) && M.restrictionDelay) await new Promise((r) => setTimeout(r, M.restrictionDelay));
         return json({ elements: overpass(q) });
@@ -123,6 +127,7 @@ function stub() {
       unknown.add(u.href); return rt.abort();
     });
     const page = await ctx.newPage();
+    page.expectErrors = expectErrors;
     page.setDefaultTimeout(5000);
     page.on('console', (m) => { if (m.type() === 'error' && !page.expectErrors) errors.push(m.text()); });
     page.on('pageerror', (e) => errors.push(String(e)));
@@ -237,7 +242,7 @@ function stub() {
     await p.click('[data-panel=settings]');
     await p.fill('#v-height', ''); await p.locator('#v-height').blur();
     ok((await stored(p, 'vehicle'))?.height !== 0, 'înălțime goală refuzată');
-    ok(await p.inputValue('#v-height') === '2.4', 'valoarea veche revine');
+    ok(await p.inputValue('#v-height') === '3', 'valoarea veche revine');
     await p.fill('#v-height', '3.1'); await p.locator('#v-height').blur();
     ok((await stored(p, 'vehicle')).height === 3.1, 'înălțime bună salvată');
     await back(p);
@@ -269,6 +274,19 @@ function stub() {
     await p.waitForFunction(() => /Nu există un traseu/.test(document.querySelector('#toast').textContent));
     M.routeFail = null; p.expectErrors = false;
     ok(true, 'eroare de rutare explicată');
+  });
+
+  await step('servere picate: datele livrate cu aplicația', async () => {
+    const t = Date.now() - 10 * 86400000, x = 584, y = 366;
+    M.data = { 'index.json': { poi: { sig: await p.evaluate(async (v) => (await import('./js/overpass.js' + v)).ALL_SELECTORS.join(), new URL(await p.evaluate(() => document.querySelector('script[type=module]').src)).search), t, x: [x - 3, x + 3], y: [y - 3, y + 3], tiles: [`${x}/${y}`] } },
+      [`poi/${x}-${y}.json`]: [['node', 9, at(300, 100)[0], at(300, 100)[1], { amenity: 'drinking_water', name: 'TEST Livrat' }]] };
+    M.overpassDown = true;
+    const q = await open({ expectErrors: true });
+    await q.waitForSelector('.pm');
+    await q.waitForFunction(() => /Puncte salvate de acum 10 zile/.test(document.querySelector('#status').textContent), null, { timeout: 15000 });
+    ok(true, 'punctele livrate apar, cu vechimea lor');
+    await q.context().close();
+    M.data = {}; M.overpassDown = false;
   });
 
   await step('cel mai rapid, cel mai scurt, cel mai ușor', async () => {

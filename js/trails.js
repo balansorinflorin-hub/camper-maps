@@ -2,7 +2,7 @@
 // using their real trail marking (osmc:symbol) and the per-section difficulty (sac_scale).
 import { overpass } from './overpass.js?v=20261222094649';
 import { TileSource } from './cache.js?v=20261222094649';
-import { esc, fmtDist, haversine, fetchJSON } from './util.js?v=20261222094649';
+import { decodePolyline, esc, fmtDist, haversine, fetchJSON } from './util.js?v=20261222094649';
 import { OPEN_METEO_ELEV } from './config.js?v=20261222094649';
 
 const Z = 11;
@@ -74,6 +74,9 @@ export const trailTiles = new TileSource({
   sig: 1,
   ttl: 14 * 86400000,
   isEmpty: (d) => !d.ways.length,
+  emptyData: { rels: [], ways: [] },
+  // The shipped snapshot stores lines as encoded polylines.
+  decode: (d) => ({ rels: d.rels, ways: d.ways.map((w) => (typeof w.geom === 'string' ? { ...w, geom: decodePolyline(w.geom, 5) } : w)) }),
   async fetchTile(key, wanted) {
     const [x, y] = key.split('/').map(Number);
     const s = t2lat(y + 1), n = t2lat(y), w = t2lon(x), e = t2lon(x + 1);

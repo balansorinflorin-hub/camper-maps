@@ -135,13 +135,13 @@ const elCenter = (el) => (el.type === 'node' ? [el.lat, el.lon] : el.center ? [e
 // ---------- POIs, cached per zoom-10 tile ----------
 const TILE_Z = 10;
 
-function lon2tile(lon) { return Math.floor(((lon + 180) / 360) * 2 ** TILE_Z); }
-function lat2tile(lat) {
+export function lon2tile(lon) { return Math.floor(((lon + 180) / 360) * 2 ** TILE_Z); }
+export function lat2tile(lat) {
   const r = (lat * Math.PI) / 180;
   return Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** TILE_Z);
 }
-function tile2lon(x) { return (x / 2 ** TILE_Z) * 360 - 180; }
-function tile2lat(y) {
+export function tile2lon(x) { return (x / 2 ** TILE_Z) * 360 - 180; }
+export function tile2lat(y) {
   const n = Math.PI - (2 * Math.PI * y) / 2 ** TILE_Z;
   return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
 }
@@ -156,7 +156,7 @@ export function tilesForBounds(b) {
 
 // Skip selectors already covered by a wider one ([amenity=fuel] covers [amenity=fuel][lpg]).
 const RAW_SELECTORS = [...new Set(CATEGORIES.flatMap((c) => c.q))];
-const ALL_SELECTORS = RAW_SELECTORS.filter((s) => !RAW_SELECTORS.some((o) => o !== s && s.startsWith(o + '[')));
+export const ALL_SELECTORS = RAW_SELECTORS.filter((s) => !RAW_SELECTORS.some((o) => o !== s && s.startsWith(o + '[')));
 
 function toPoi(type, id, lat, lon, tags) {
   const cat = categorize(tags);
@@ -349,10 +349,30 @@ export async function hikingRouteGeometry(id) {
 }
 
 // ---------- POIs near a route ----------
+/** The same answer from tiles already on the phone, or null if one of them is missing. */
+async function savedAlongRoute(points, catIds, radius) {
+  const keys = new Set(), dLat = radius / 111195;
+  points.forEach((p, i) => {
+    const q = points[i + 1] || p, dLon = dLat / Math.cos((p[0] * Math.PI) / 180);
+    for (let x = lon2tile(Math.min(p[1], q[1]) - dLon); x <= lon2tile(Math.max(p[1], q[1]) + dLon); x++)
+      for (let y = lat2tile(Math.max(p[0], q[0]) + dLat); y <= lat2tile(Math.min(p[0], q[0]) - dLat); y++) keys.add(`${x}/${y}`);
+  });
+  const out = new Map();
+  for (const key of keys) {
+    const tile = await poiTiles.cached(key);
+    if (!tile) return null;
+    for (const p of tile.data) {
+      if (catIds.includes(p.cat) && points.some((a, i) => i && distToSegment([p.lat, p.lon], points[i - 1], a).d < radius)) out.set(p.id, p);
+    }
+  }
+  return [...out.values()];
+}
 /** POIs from chosen categories within `radius` m of a simplified route polyline. */
 export async function poisAlongRoute(points, catIds, radius = 1500) {
   const cats = CATEGORIES.filter((c) => catIds.includes(c.id));
   if (!cats.length || points.length < 2) return [];
+  const saved = await savedAlongRoute(points, catIds, radius);
+  if (saved) return saved;
   const coords = points.map((p) => `${p[0].toFixed(5)},${p[1].toFixed(5)}`).join(',');
   const sels = cats.flatMap((c) => c.q).map((s) => `${s}(around:${radius},${coords});`).join('');
   const res = await overpass(`[out:json][timeout:90];(${sels});out center tags;`, 100000);
