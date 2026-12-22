@@ -1,6 +1,6 @@
 // Routing through the public Valhalla server (FOSSGIS), no API key needed.
-import { VALHALLA } from './config.js?v=20261222094649';
-import { fetchJSON, decodePolyline, haversine, distToSegment, bearing } from './util.js?v=20261222094649';
+import { VALHALLA } from './config.js?v=20261222123214';
+import { fetchJSON, decodePolyline, haversine, distToSegment, bearing } from './util.js?v=20261222123214';
 
 /**
  * @param {Array<[lat,lon]>} points  start, stops..., destination

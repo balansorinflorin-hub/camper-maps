@@ -1,6 +1,6 @@
 // Turn-by-turn navigation following a computed route.
-import { distToSegment, haversine, fmtDist, nativePlugin } from './util.js?v=20261222094649';
-import { maneuverGlyph, isArrival } from './routing.js?v=20261222094649';
+import { distToSegment, haversine, fmtDist, nativePlugin } from './util.js?v=20261222123214';
+import { maneuverGlyph, isArrival } from './routing.js?v=20261222123214';
 
 const OFF_ROUTE_M = 60;
 const WRONG_WAY_M = 150;

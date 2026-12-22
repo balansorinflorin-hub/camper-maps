@@ -1,14 +1,14 @@
 // Camper Maps: main UI.
-import { REGION, CATEGORIES, CAT_BY_ID, BASE_LAYERS, DEFAULT_BASE, DEFAULT_BASE_REV, HIKING_OVERLAY, VEHICLE_PRESETS, VEHICLE_REV, DEFAULT_VEHICLE, NOMINATIM } from './config.js?v=20261222094649';
-import { $, $$, esc, haversine, store, fmtDist, fmtTime, toast, fetchJSON, initialBase, nativePlugin, validDimension, VEHICLE_RANGE } from './util.js?v=20261222094649';
-import { tilesForBounds, loadPois, poiTiles, loadRestrictions, restrictionsOnRoute, hikingRoutesNear, hikingRouteGeometry, poisAlongRoute } from './overpass.js?v=20261222094649';
-import { route as calcRoute, routeChoices, ROUTE_KINDS, routeErrorText, sampleShape, bestStopIndex, maneuverGlyph } from './routing.js?v=20261222094649';
-import { Navigator, unlockAudio, beep, speak, stopSpeaking, canSpeak } from './nav.js?v=20261222094649';
-import { SpeedWatcher } from './speed.js?v=20261222094649';
-import { ageText } from './cache.js?v=20261222094649';
-import { runDiagnostics } from './diag.js?v=20261222094649';
-import { loadTrailsFor, trailTiles, getRel, allWays, wayLength, sectionPopupHTML, sectionEstimate, trailEstimate, osmcSvg, osmcLabel, parseOsmc, fmtHours, SAC, COLORS } from './trails.js?v=20261222094649';
-import { detailsHTML, findPhotos, photosHTML, weatherHTML, poiTitle, UNKNOWN_CAT } from './details.js?v=20261222094649';
+import { REGION, CATEGORIES, CAT_BY_ID, BASE_LAYERS, DEFAULT_BASE, DEFAULT_BASE_REV, HIKING_OVERLAY, VEHICLE_PRESETS, VEHICLE_REV, DEFAULT_VEHICLE, NOMINATIM } from './config.js?v=20261222123214';
+import { $, $$, esc, haversine, store, fmtDist, fmtTime, toast, fetchJSON, initialBase, nativePlugin, validDimension, VEHICLE_RANGE } from './util.js?v=20261222123214';
+import { tilesForBounds, loadPois, poiTiles, loadRestrictions, restrictionsOnRoute, hikingRoutesNear, hikingRouteGeometry, poisAlongRoute } from './overpass.js?v=20261222123214';
+import { route as calcRoute, routeChoices, ROUTE_KINDS, routeErrorText, sampleShape, bestStopIndex, maneuverGlyph } from './routing.js?v=20261222123214';
+import { Navigator, unlockAudio, beep, speak, stopSpeaking, canSpeak } from './nav.js?v=20261222123214';
+import { SpeedWatcher } from './speed.js?v=20261222123214';
+import { ageText } from './cache.js?v=20261222123214';
+import { runDiagnostics } from './diag.js?v=20261222123214';
+import { loadTrailsFor, trailTiles, getRel, allWays, wayLength, sectionPopupHTML, sectionEstimate, trailEstimate, osmcSvg, osmcLabel, parseOsmc, fmtHours, SAC, COLORS } from './trails.js?v=20261222123214';
+import { detailsHTML, findPhotos, photosHTML, weatherHTML, poiTitle, UNKNOWN_CAT } from './details.js?v=20261222123214';
 
 // ---------------- State ----------------
 /** Saved vehicle; an unusable saved value (0, empty) falls back to the preset instead of disabling the checks. */

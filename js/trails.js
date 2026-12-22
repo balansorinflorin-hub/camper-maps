@@ -1,9 +1,9 @@
 // Marked hiking trails drawn from OpenStreetMap route relations (route=hiking|foot),
 // using their real trail marking (osmc:symbol) and the per-section difficulty (sac_scale).
-import { overpass } from './overpass.js?v=20261222094649';
-import { TileSource } from './cache.js?v=20261222094649';
-import { decodePolyline, esc, fmtDist, haversine, fetchJSON } from './util.js?v=20261222094649';
-import { OPEN_METEO_ELEV } from './config.js?v=20261222094649';
+import { overpass } from './overpass.js?v=20261222123214';
+import { TileSource } from './cache.js?v=20261222123214';
+import { decodePolyline, esc, fmtDist, haversine, fetchJSON } from './util.js?v=20261222123214';
+import { OPEN_METEO_ELEV, VALHALLA } from './config.js?v=20261222123214';
 
 const Z = 11;
 const lon2t = (lon) => Math.floor(((lon + 180) / 360) * 2 ** Z);
@@ -186,7 +186,7 @@ function resample(geom, stepM) {
   return out;
 }
 
-async function elevations(points) {
+async function openMeteo(points) {
   const out = [];
   for (let i = 0; i < points.length; i += 100) {
     const chunk = points.slice(i, i + 100);
@@ -194,6 +194,14 @@ async function elevations(points) {
     out.push(...r.elevation);
   }
   return out;
+}
+/** Open-Meteo first; when it is down or over its daily limit, the elevation service of the routing server. */
+async function elevations(points) {
+  try { return await openMeteo(points); } catch {}
+  const shape = points.map((p) => ({ lat: +p[0].toFixed(5), lon: +p[1].toFixed(5) }));
+  const r = await fetchJSON(`${VALHALLA}/height`, { method: 'POST', body: JSON.stringify({ shape }) }, 20000);
+  if (r.height?.length !== points.length || r.height.some((h) => h == null)) throw new Error('altitudine lipsă');
+  return r.height;
 }
 
 function upDown(el) {

@@ -1,8 +1,8 @@
 // In-app check that every external service answers from this browser (incl. CORS).
-import { OPEN_METEO_ELEV, OVERPASS, VALHALLA, NOMINATIM, OPEN_METEO, COMMONS_API, WIKIDATA_API, BASE_LAYERS, HIKING_OVERLAY } from './config.js?v=20261222094649';
-import { fetchJSON, esc, distToSegment, fmtDist } from './util.js?v=20261222094649';
-import { overpass, overpassRequest } from './overpass.js?v=20261222094649';
-import { route } from './routing.js?v=20261222094649';
+import { OPEN_METEO_ELEV, OVERPASS, VALHALLA, NOMINATIM, OPEN_METEO, COMMONS_API, WIKIDATA_API, BASE_LAYERS, HIKING_OVERLAY } from './config.js?v=20261222123214';
+import { fetchJSON, esc, distToSegment, fmtDist } from './util.js?v=20261222123214';
+import { overpass, overpassRequest } from './overpass.js?v=20261222123214';
+import { route } from './routing.js?v=20261222123214';
 
 /**
  * Real-world proof that routing respects vehicle height: take a real low underpass from OSM
@@ -28,7 +28,8 @@ async function heightRoutingCheck() {
 
 const Q = '[out:json][timeout:25];nwr[amenity=sanitary_dump_station](45.5,25.4,45.8,25.8);out center tags;';
 const routeUrl = (costing) => `${VALHALLA}/route?json=${encodeURIComponent(JSON.stringify({
-  locations: [{ lat: 45.6427, lon: 25.5887 }, { lat: 45.7983, lon: 24.1256 }],
+  // On foot the server refuses very long routes: Poiana Brașov instead of Sibiu.
+  locations: [{ lat: 45.6427, lon: 25.5887 }, costing === 'pedestrian' ? { lat: 45.595, lon: 25.553 } : { lat: 45.7983, lon: 24.1256 }],
   costing, costing_options: { [costing]: { height: 3.3, width: 2.4, length: 8.5, weight: 5 } },
   units: 'kilometers', language: 'ro-RO',
 }))}`;
@@ -54,7 +55,7 @@ const CHECKS = [
   }]),
   ...['auto', 'truck', 'pedestrian'].map((c) => [`Rutare ${c === 'auto' ? 'mașină' : c === 'truck' ? 'peste 3,5 t' : 'pe jos'}`, async () => {
     const r = await fetchJSON(routeUrl(c), {}, 40000);
-    return `Brașov → Sibiu ${r.trip.summary.length.toFixed(0)} km, „${r.trip.legs[0].maneuvers[0].instruction}”`;
+    return `Brașov → ${c === 'pedestrian' ? 'Poiana Brașov' : 'Sibiu'} ${r.trip.summary.length.toFixed(0)} km, „${r.trip.legs[0].maneuvers[0].instruction}”`;
   }]),
   ['Rutare ține cont de înălțime (test real)', heightRoutingCheck],
   ['Trasee marcate (OSM, zona Bucegi)', async () => {

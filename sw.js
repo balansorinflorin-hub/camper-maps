@@ -1,6 +1,6 @@
 // Service worker: always fetch the app's own files fresh from the server (no stale versions),
 // keeping a copy only as a fallback when there is no connection. Map tiles and data are not touched.
-const VERSION = '20261222094649';
+const VERSION = '20261222123214';
 const CACHE = 'cm-' + VERSION;
 
 self.addEventListener('install', () => self.skipWaiting());
