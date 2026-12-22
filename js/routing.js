@@ -1,6 +1,6 @@
 // Routing through the public Valhalla server (FOSSGIS), no API key needed.
-import { VALHALLA } from './config.js?v=20261222123214';
-import { fetchJSON, decodePolyline, haversine, distToSegment, bearing } from './util.js?v=20261222123214';
+import { VALHALLA } from './config.js?v=20261222141559';
+import { fetchJSON, decodePolyline, haversine, distToSegment, bearing } from './util.js?v=20261222141559';
 
 /**
  * @param {Array<[lat,lon]>} points  start, stops..., destination
@@ -8,6 +8,8 @@ import { fetchJSON, decodePolyline, haversine, distToSegment, bearing } from './
  * @param {{height,width,length,weight}} v vehicle
  * @param {{avoidTolls,avoidHighways,avoidUnpaved}} opts
  * @param {'fast'|'short'|'easy'} kind what the server should favour (vehicle only)
+ * `v.speed` is the highest speed the vehicle is driven at; times are recalculated for it.
+ * `opts.single` leaves out the alternative routes.
  */
 export async function route(points, mode, v, opts = {}, kind = 'fast') {
   const locations = points.map((p) => ({ lat: p[0], lon: p[1], type: 'break' }));
@@ -45,11 +47,49 @@ export async function route(points, mode, v, opts = {}, kind = 'fast') {
   const body = {
     locations, costing, costing_options,
     units: 'kilometers', language: 'ro-RO', directions_type: 'instructions',
-    alternates: points.length === 2 && mode !== 'foot' && kind === 'fast' ? 2 : 0,
+    alternates: points.length === 2 && mode !== 'foot' && kind === 'fast' && !opts.single ? 2 : 0,
   };
   const res = await fetchJSON(`${VALHALLA}/route?json=${encodeURIComponent(JSON.stringify(body))}`, {}, 40000);
-  return [res.trip, ...(res.alternates || []).map((a) => a.trip)]
-    .map((trip) => normalizeTrip(trip, points, mode, res.warnings));
+  const trips = [res.trip, ...(res.alternates || []).map((a) => a.trip)];
+  if (mode !== 'foot' && v.speed) for (const t of trips) await capSpeed(t, v.speed, costing);
+  return trips.map((trip) => normalizeTrip(trip, points, mode, res.warnings));
+}
+
+/**
+ * Make the times of a trip true for a vehicle that never goes faster than `cap` km/h, also on motorways.
+ * The server's own `top_speed` option is not used: it also avoids every faster road, so it sends
+ * București–Constanța over side roads (279 min) instead of the motorway at 85 km/h (201 min).
+ */
+export async function capSpeed(trip, cap, costing = 'auto') {
+  for (const leg of trip.legs) {
+    let edges = null;
+    // On a motorway trip one maneuver mixes slow and fast parts, so read the speed of every road piece.
+    if (trip.summary.has_highway && leg.maneuvers.some((m) => m.time && (m.length / m.time) * 3600 > cap * 0.7)) {
+      try {
+        edges = (await fetchJSON(`${VALHALLA}/trace_attributes`, { method: 'POST', body: JSON.stringify({
+          encoded_polyline: leg.shape, costing, shape_match: 'edge_walk',
+          filters: { attributes: ['edge.length', 'edge.speed', 'edge.begin_shape_index'], action: 'include' },
+        }) }, 12000)).edges;
+      } catch {} // the average speed of each maneuver is used instead
+    }
+    trip.summary.time += capLeg(leg, cap, edges);
+  }
+}
+/** Lengthens the maneuver times of a leg and returns the seconds added. */
+export function capLeg(leg, cap, edges) {
+  let added = 0;
+  for (const m of leg.maneuvers) {
+    if (!m.length || !m.time) continue;
+    const extra = edges
+      ? edges.reduce((s, e) => (e.speed > cap && e.begin_shape_index >= m.begin_shape_index && e.begin_shape_index < m.end_shape_index
+        ? s + e.length * 3600 * (1 / cap - 1 / e.speed) : s), 0)
+      : 0;
+    // Never faster on average than the cap, whatever the road data says.
+    const time = Math.max(m.time + extra, (m.length / cap) * 3600);
+    added += time - m.time;
+    m.time = time;
+  }
+  return added;
 }
 
 export const ROUTE_KINDS = { fast: 'Cel mai rapid', short: 'Cel mai scurt', easy: 'Cel mai ușor' };

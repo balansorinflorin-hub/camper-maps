@@ -43,7 +43,7 @@ t.addListener=function(e,cb){return w.Capacitor.addListener('${id}',e,cb);};${ms
   ok(!(await p.isVisible('#sheet')) && !(await has('App.minimizeApp')), 'Înapoi închide panoul');
   await p.evaluate(() => pressBack());
   ok(await has('App.minimizeApp'), 'Înapoi pe ecranul principal trimite aplicația în fundal');
-  await p.click('#fab-speed');
+  await p.click('[data-panel=layers]'); await p.click('#l-speed'); await p.click('#sheet-close');
   await p.waitForTimeout(200);
   ok(await has('KeepAwake.keepAwake'), 'ecranul rămâne aprins cu vitezometrul pornit');
   await p.evaluate(async () => { const src = document.querySelector('script[type=module]').src; (await import(src.replace('app.js', 'nav.js'))).speak('Probă'); });

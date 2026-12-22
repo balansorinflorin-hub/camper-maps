@@ -42,7 +42,7 @@ function valhalla(req) {
   };
   return { trip: trip(), alternates: req.alternates ? [{ trip: trip() }] : [] };
 }
-const M = { data: {}, overpassDown: false, variants: false, restrictionDelay: 0, routeFail: null, routes: [], slowPhotos: false, restr: [] };
+const M = { data: {}, overpassDown: false, variants: false, restrictionDelay: 0, routeFail: null, routes: [], slowPhotos: false, restr: [], geocoded: 0 };
 const way = (id, tags, geom) => ({ type: 'way', id, tags, geometry: geom.map(([lat, lon]) => ({ lat, lon })) });
 function overpass(q) {
   if (/is_in\(/.test(q) || /way\(around:\d+,[^)]*\)\[highway/.test(q)) {
@@ -109,6 +109,7 @@ function stub() {
         return M.routeFail ? json(M.routeFail, 400) : json(valhalla(req));
       }
       if (/nominatim/.test(u.hostname)) {
+        M.geocoded++;
         const q = u.searchParams.get('q');
         if (q === 'lent') await new Promise((r) => setTimeout(r, 900));
         return json([{ lat: String(at(400)[0]), lon: String(A[1]), name: `TEST ${q}`, display_name: `TEST ${q}, <b>inventat</b>` }]);
@@ -141,6 +142,8 @@ function stub() {
   const shot = (p, n) => process.env.SHOTS && p.screenshot({ path: path.join(process.env.SHOTS, n + '.png') });
   const gps = (p, ll, speed = 12, acc = 5) => p.evaluate(([la, lo, s, a]) => window.__gps(la, lo, s, a, 0), [...ll, speed, acc]);
   const pin = (p, title) => p.locator(`.leaflet-marker-icon[title="${title}"]`);
+  /** Switch something on or off in the map panel. */
+  const toggle = async (p, id) => { await p.click('[data-panel=layers]'); await p.click(id); await back(p); };
   const longPress = (p, x, y) => p.mouse.click(x, y, { button: 'right' });
   const step = async (name, fn) => {
     const t = Date.now(), before = failures.length;
@@ -150,9 +153,9 @@ function stub() {
   /** Buttons inside the screen, big enough for a finger, and panels that don't cover each other. */
   const layout = (p, sels) => p.evaluate((list) => {
     const out = [], box = (e) => e.getBoundingClientRect();
-    const vis = (e) => { const r = box(e); return r.width > 0 && r.height > 0; };
-    for (const b of document.querySelectorAll('#fabs button, #navbar button, #search > button, .leaflet-control-zoom a')) {
-      if (!vis(b)) continue;
+    const vis = (e) => { const r = box(e); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+    for (const b of document.querySelectorAll('#bar button, #float button, #navbar button, #search > button')) {
+      if (!vis(b) || getComputedStyle(b).visibility === 'hidden') continue;
       const r = box(b), min = b.matches('a') ? 40 : 44;
       if (r.left < 0 || r.top < 0 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) out.push(`ieșit din ecran: ${b.id || b.innerText}`);
       if (r.width < min - 0.5 || r.height < min - 0.5) out.push(`prea mic: ${b.id || b.innerText} ${r.width}x${r.height}`);
@@ -165,7 +168,7 @@ function stub() {
     if (document.documentElement.scrollWidth > innerWidth) out.push('scroll orizontal');
     return out;
   }, sels);
-  const PANELS = ['#search', '#navbar', '#fabs', '#speedo', '#status', '.leaflet-control-attribution', '.leaflet-control-zoom', '.leaflet-control-scale'];
+  const PANELS = ['#search', '#navbar', '#bar', '#fab-locate', '#fab-menu', '#speedo', '#status', '.leaflet-control-attribution', '.leaflet-control-scale'];
 
   let p;
   await step('pornește pe satelit cu drumuri și nume', async () => {
@@ -200,7 +203,7 @@ function stub() {
     ok(!(await p.innerHTML('#d-photos')).includes('TEST-APA'), 'pozele rămân la locul lor');
     M.slowPhotos = false;
     await back(p);
-    await p.click('[data-panel=nearby]');
+    await p.click('[data-panel=filters]'); await p.click('#f-near');
     await p.locator('#sheet li', { hasText: 'TEST Camping' }).last().click();
     await p.waitForTimeout(500);
     const seen = await p.evaluate(() => { const m = document.querySelector('.leaflet-marker-icon[title="TEST Camping"]').getBoundingClientRect(), s = document.querySelector('#sheet').getBoundingClientRect(); return m.bottom <= s.top; });
@@ -209,15 +212,46 @@ function stub() {
     await back(p);
   });
 
+  await step('lista de locuri apare în timp ce scrii', async () => {
+    M.data = { 'places.json': { t: 0, counties: [['TEST Județ', 'RO']], items: [['TESTâreni', 'oraș', ...at(900), 0, 5000], ['TESTurești', 'sat', ...at(500), 0], ['Altceva', 'sat', ...at(100), 0]] } };
+    const q = await open(), asked = () => M.geocoded, n = asked();
+    await q.click('#q');
+    await q.type('#q', 'testar');
+    await q.waitForSelector('#results li[data-s="0"]');
+    ok(/^.*TESTâreni\s+oraș, TEST Județ/s.test(await txt(q, '#results li >> nth=0')) && !/TESTurești/.test(await txt(q, '#results')), 'potrivire fără diacritice, cu județul', await txt(q, '#results'));
+    ok(asked() === n, 'nicio cerere la Nominatim în timp ce scrii');
+    await shot(q, 'sugestii');
+    ok(await q.isVisible('#bar'), 'meniul rămâne când tastatura e închisă');
+    await q.setViewportSize({ width: 360, height: 420 });
+    await q.waitForFunction(() => document.body.classList.contains('typing'));
+    ok(!(await q.isVisible('#bar')), 'meniul face loc tastaturii');
+    await q.setViewportSize({ width: 360, height: 740 });
+    await q.waitForSelector('#bar');
+    await q.tap('#results li[data-s="0"]');
+    await q.waitForSelector('.popup-actions');
+    ok(/TESTâreni/.test(await txt(q, '.popup-actions')) && !(await q.isVisible('#results')), 'o atingere alege locul');
+    await back(q); await q.waitForTimeout(400);
+    await q.click('#q');
+    ok(/TESTâreni/.test(await txt(q, '#results')), 'căutarea recentă e oferită din nou');
+    await back(q);
+    await q.click('[data-panel=route]');
+    await q.locator('form[data-target=stop] input').tap();
+    await q.keyboard.type('testur');
+    await q.tap('form[data-target=stop] li[data-s="0"]');
+    await q.waitForFunction(() => /TESTurești/.test(document.querySelector('.wps').innerText));
+    ok(true, 'aceeași listă în panoul Traseu');
+    await q.context().close(); M.data = {};
+  });
+
   await step('căutare și meniul punctului', async () => {
     await p.fill('#q', 'lent'); await p.press('#q', 'Enter');
     await p.fill('#q', 'rapid'); await p.press('#q', 'Enter');
-    await p.waitForSelector('#results li[data-i]');
+    await p.waitForSelector('#results li[data-s="0"]');
     await p.waitForTimeout(1000);
     ok(/TEST rapid/.test(await txt(p, '#results')), 'rămâne ultima căutare');
     ok(await back(p) === true && !(await p.isVisible('#results')), 'înapoi închide rezultatele');
     await p.press('#q', 'Enter');
-    await p.locator('#results li[role=button]').click();
+    await p.locator('#results li[data-s="0"]').click();
     await p.waitForSelector('.popup-actions');
     ok(/TEST rapid/.test(await txt(p, '.popup-actions')), 'meniu pentru locul găsit');
     await p.waitForTimeout(400);
@@ -239,7 +273,7 @@ function stub() {
   });
 
   await step('vehicul: valorile greșite nu ajung la rutare', async () => {
-    await p.click('[data-panel=settings]');
+    await p.click('[data-panel=more]'); await p.click('#m-veh');
     await p.fill('#v-height', ''); await p.locator('#v-height').blur();
     ok((await stored(p, 'vehicle'))?.height !== 0, 'înălțime goală refuzată');
     ok(await p.inputValue('#v-height') === '3', 'valoarea veche revine');
@@ -253,18 +287,17 @@ function stub() {
     await gps(p, at(0), 0);
     M.restrictionDelay = 1200;
     await p.fill('#q', 'capăt'); await p.press('#q', 'Enter');
-    await p.locator('#results li[data-i]').click();
+    await p.locator('#results li[data-s="0"]').click();
     await p.click('[data-a=nav]');
     await p.waitForSelector('#r-go');
     ok(M.routes.at(-1).costing_options.auto.height === 3.1, 'înălțimea ajunge la server');
-    await p.fill('form[data-target=stop] input', 'în lucru');
+    await p.click('#r-edit summary'); await p.fill('form[data-target=stop] input', 'în lucru');
     await p.waitForSelector('#r-status .alert.ok');
     ok(await p.inputValue('form[data-target=stop] input') === 'în lucru', 'textul scris nu se pierde la verificare');
     ok(/marcată în OpenStreetMap/.test(await txt(p, '#r-status')), 'verificarea spune ce acoperă');
     M.restrictionDelay = 0;
     await shot(p, 'traseu');
-    await p.click('[data-panel=settings]', { force: true }).catch(() => {});
-    await p.evaluate(() => document.querySelector('[data-panel=settings]').click());
+    await p.click('[data-panel=more]'); await p.click('#m-veh');
     await p.fill('#v-height', '3.3'); await p.locator('#v-height').blur();
     await p.evaluate(() => document.querySelector('[data-panel=route]').click());
     ok(!(await p.isVisible('#r-go')), 'traseul vechi nu rămâne după schimbarea vehiculului');
@@ -313,13 +346,14 @@ function stub() {
     // A stop halfway goes before the destination.
     await back(p);
     await p.waitForTimeout(500);
-    await p.evaluate(() => document.querySelector('[data-panel=nearby]').click());
+    await p.click('[data-panel=more]'); await p.click('#m-near');
     await p.locator('#sheet li', { hasText: 'TEST Apă' }).last().click();
     await p.click('[data-act=stop]');
     await p.waitForSelector('#r-go');
     ok(M.routes.at(-1).locations.length === 3 && Math.abs(M.routes.at(-1).locations[1].lat - at(200)[0]) < 1e-5, 'oprirea intră înaintea destinației');
     await p.click('#r-go');
     ok(await p.isVisible('#navbar') && !(await p.isVisible('#sheet')), 'bara de navigație');
+    ok(/sosire \d\d:\d\d/.test(await txt(p, '#nb-remaining')), 'ora sosirii în navigație');
     ok(/Faceți dreapta/.test(await txt(p, '#nb-text')), 'prima indicație', await txt(p, '#nb-text'));
     const l = await layout(p, PANELS); ok(!l.length, 'aranjare în navigație 360x740', l.join('; '));
     await shot(p, 'navigatie');
@@ -329,7 +363,8 @@ function stub() {
     ok(/Oprire atinsă: TEST Apă/.test(await txt(p, '#toast')), 'oprire atinsă');
     ok((await p.evaluate(() => window.__said)).every((s) => s !== 'Ați ajuns la destinație.'), 'nu anunță destinația la oprire');
     // Planning during navigation does not change what is navigated.
-    await p.evaluate(() => document.querySelector('[data-panel=route]').click());
+    ok(!(await p.isVisible('#bar')), 'meniul e ascuns în navigație');
+    await p.click('#fab-menu'); await p.click('[data-panel=route]');
     await p.click('#r-clear');
     await back(p);
     const before = M.routes.length;
@@ -353,7 +388,7 @@ function stub() {
 
   await step('vitezometru', async () => {
     await p.evaluate(() => { window.__skew += 60000; });
-    await p.click('#fab-speed');
+    await toggle(p, '#l-speed');
     await gps(p, at(0), 20);
     await p.waitForFunction(() => document.querySelector('#sp-limit').textContent === '50');
     ok(await txt(p, '#sp-val') === '72', 'viteza în km/h', await txt(p, '#sp-val'));
@@ -362,14 +397,14 @@ function stub() {
     await p.evaluate(() => { window.__skew += 11000; });
     await p.waitForFunction(() => document.querySelector('#sp-val').textContent === '–', null, { timeout: 4000 });
     ok(!(await p.evaluate(() => document.querySelector('#speedo').classList.contains('over'))), 'fără semnal nu arată viteza veche');
-    await p.click('#fab-speed');
+    await toggle(p, '#l-speed');
   });
 
   await step('trasee turistice', async () => {
-    await p.click('#fab-hike');
+    await toggle(p, '#l-hike');
     await p.waitForFunction(() => document.querySelectorAll('.leaflet-overlay-pane path').length >= 3);
     ok(true, 'trasee desenate');
-    await p.click('#fab-hike');
+    await toggle(p, '#l-hike');
     await p.context().close();
   });
 

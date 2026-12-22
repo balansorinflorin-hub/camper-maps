@@ -10,29 +10,29 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <link rel="stylesheet" href="vendor/leaflet/leaflet.css?v=20261222123214">
-  <link rel="stylesheet" href="vendor/MarkerCluster.css?v=20261222123214">
-  <link rel="stylesheet" href="vendor/MarkerCluster.Default.css?v=20261222123214">
-  <link rel="stylesheet" href="css/style.css?v=20261222123214">
-  <link rel="modulepreload" href="js/app.js?v=20261222123214">
-  <link rel="modulepreload" href="js/cache.js?v=20261222123214">
-  <link rel="modulepreload" href="js/config.js?v=20261222123214">
-  <link rel="modulepreload" href="js/details.js?v=20261222123214">
-  <link rel="modulepreload" href="js/diag.js?v=20261222123214">
-  <link rel="modulepreload" href="js/nav.js?v=20261222123214">
-  <link rel="modulepreload" href="js/overpass.js?v=20261222123214">
-  <link rel="modulepreload" href="js/routing.js?v=20261222123214">
-  <link rel="modulepreload" href="js/speed.js?v=20261222123214">
-  <link rel="modulepreload" href="js/trails.js?v=20261222123214">
-  <link rel="modulepreload" href="js/util.js?v=20261222123214">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css?v=20261222141559">
+  <link rel="stylesheet" href="vendor/MarkerCluster.css?v=20261222141559">
+  <link rel="stylesheet" href="vendor/MarkerCluster.Default.css?v=20261222141559">
+  <link rel="stylesheet" href="css/style.css?v=20261222141559">
+  <link rel="modulepreload" href="js/app.js?v=20261222141559">
+  <link rel="modulepreload" href="js/cache.js?v=20261222141559">
+  <link rel="modulepreload" href="js/config.js?v=20261222141559">
+  <link rel="modulepreload" href="js/details.js?v=20261222141559">
+  <link rel="modulepreload" href="js/diag.js?v=20261222141559">
+  <link rel="modulepreload" href="js/nav.js?v=20261222141559">
+  <link rel="modulepreload" href="js/overpass.js?v=20261222141559">
+  <link rel="modulepreload" href="js/routing.js?v=20261222141559">
+  <link rel="modulepreload" href="js/speed.js?v=20261222141559">
+  <link rel="modulepreload" href="js/trails.js?v=20261222141559">
+  <link rel="modulepreload" href="js/util.js?v=20261222141559">
 </head>
 <body>
   <div id="map"></div>
 
-  <form id="search" autocomplete="off">
-    <input id="q" type="search" placeholder="Caută loc, oraș, adresă…" aria-label="Caută">
-    <button type="submit" aria-label="Caută">⌕</button>
-    <ul id="results" hidden aria-label="Rezultatele căutării"></ul>
+  <form id="search" autocomplete="off" role="search">
+    <button type="submit" aria-label="Caută"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg></button>
+    <input id="q" type="search" enterkeyhint="search" placeholder="Unde mergem?" aria-label="Caută un loc" aria-controls="results">
+    <ul id="results" hidden aria-label="Locuri găsite"></ul>
   </form>
 
   <div id="status" role="status" hidden></div>
@@ -56,16 +56,16 @@
     <div class="sp-road" id="sp-road"></div>
   </div>
 
-  <nav id="fabs" aria-label="Meniu hartă">
-    <button data-panel="filters" title="Puncte de interes">POI</button>
-    <button data-panel="nearby" title="Cele mai apropiate">Lângă<br>mine</button>
-    <button data-panel="route" title="Traseu">Traseu</button>
-    <button id="fab-speed" title="Vitezometru" aria-label="Vitezometru" aria-pressed="false">km/h</button>
-    <button id="fab-restr" title="Restricții de gabarit">Gabarit</button>
-    <button id="fab-hike" title="Trasee turistice pe jos">Trasee</button>
-    <button data-panel="layers" title="Hărți">Hartă</button>
-    <button data-panel="settings" title="Vehicul și setări">Vehicul</button>
-    <button id="fab-locate" class="locate" title="Locația mea" aria-label="Locația mea" aria-pressed="false">◎</button>
+  <div id="float">
+    <button id="fab-menu" title="Meniu" aria-label="Arată meniul" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <button id="fab-locate" title="Locația mea" aria-label="Locația mea" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"/></svg></button>
+  </div>
+
+  <nav id="bar" aria-label="Meniu">
+    <button data-panel="filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.5s7-6.6 7-12a7 7 0 0 0-14 0c0 5.4 7 12 7 12z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span>Puncte</span></button>
+    <button data-panel="route"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="18.5" r="2.5"/><circle cx="18" cy="5.5" r="2.5"/><path d="M8.5 18.5H15a3.250 3.250 0 0 0 0-6.5H9a3.250 3.250 0 0 1 0-6.5h6.5"/></svg><span>Traseu</span></button>
+    <button data-panel="layers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5M3 16.5l9 5 9-5"/></svg><span>Hartă</span></button>
+    <button data-panel="more"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg><span>Mai mult</span></button>
   </nav>
 
   <section id="sheet" aria-label="Detalii" hidden>
@@ -76,8 +76,8 @@
 
   <div id="toast" role="status" hidden></div>
 
-  <script src="vendor/leaflet/leaflet.js?v=20261222123214"></script>
-  <script src="vendor/leaflet.markercluster.js?v=20261222123214"></script>
-  <script type="module" src="js/app.js?v=20261222123214"></script>
+  <script src="vendor/leaflet/leaflet.js?v=20261222141559"></script>
+  <script src="vendor/leaflet.markercluster.js?v=20261222141559"></script>
+  <script type="module" src="js/app.js?v=20261222141559"></script>
 </body>
 </html>

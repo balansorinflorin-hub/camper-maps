@@ -1,8 +1,9 @@
 // In-app check that every external service answers from this browser (incl. CORS).
-import { OPEN_METEO_ELEV, OVERPASS, VALHALLA, NOMINATIM, OPEN_METEO, COMMONS_API, WIKIDATA_API, BASE_LAYERS, HIKING_OVERLAY } from './config.js?v=20261222123214';
-import { fetchJSON, esc, distToSegment, fmtDist } from './util.js?v=20261222123214';
-import { overpass, overpassRequest } from './overpass.js?v=20261222123214';
-import { route } from './routing.js?v=20261222123214';
+import { OPEN_METEO_ELEV, OVERPASS, VALHALLA, NOMINATIM, OPEN_METEO, COMMONS_API, WIKIDATA_API, BASE_LAYERS, HIKING_OVERLAY } from './config.js?v=20261222141559';
+import { fetchJSON, esc, distToSegment, fmtDist, fmtTime } from './util.js?v=20261222141559';
+import { overpass, overpassRequest } from './overpass.js?v=20261222141559';
+import { loadPlaces } from './places.js?v=20261222141559';
+import { route } from './routing.js?v=20261222141559';
 
 /**
  * Real-world proof that routing respects vehicle height: take a real low underpass from OSM
@@ -68,7 +69,18 @@ const CHECKS = [
     const r = await fetchJSON(`${OPEN_METEO_ELEV}?latitude=45.4453&longitude=25.4632`, {}, 15000);
     return `Vârful Omu: ${r.elevation[0]} m`;
   }],
-  ['Căutare locuri (Nominatim)', async () => {
+  ['Lista de locuri din aplicație', async () => {
+    const list = await loadPlaces();
+    if (!list.length) throw new Error('lista e goală');
+    return `${list.length} localități și locuri`;
+  }],
+  ['Durate la viteza ta (test pe autostradă)', async () => {
+    const [r] = await route([[44.43, 26.02], [44.17, 28.6]], 'vehicle', { height: 3, width: 2.35, length: 6.5, weight: 3.5, speed: 85 }, { single: true });
+    const avg = r.lengthKm / (r.timeS / 3600);
+    if (avg > 85) throw new Error(`medie de ${avg.toFixed(0)} km/h, peste limita cerută`);
+    return `București → Constanța ${r.lengthKm.toFixed(0)} km în ${fmtTime(r.timeS)}, maximum 85 km/h`;
+  }],
+  ['Căutare adrese (Nominatim)', async () => {
     const r = await fetchJSON(`${NOMINATIM}/search?format=jsonv2&limit=1&countrycodes=ro,md&q=Sibiu`, {}, 15000);
     return r[0]?.display_name || 'fără rezultat';
   }],

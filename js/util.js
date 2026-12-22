@@ -91,6 +91,14 @@ export function fmtTime(s) {
   return h ? `${h} h ${m} min` : `${m} min`;
 }
 
+/** Clock time `s` seconds from now, e.g. "15:40"; another day is said, not left to guess. */
+export function fmtArrival(s, now = Date.now()) {
+  const d = new Date(now + s * 1000), n = new Date(now);
+  const days = Math.round((new Date(d).setHours(12, 0, 0, 0) - new Date(n).setHours(12, 0, 0, 0)) / 86400000);
+  const two = (x) => String(x).padStart(2, '0');
+  return `${two(d.getHours())}:${two(d.getMinutes())}${days === 1 ? ' mâine' : days > 1 ? ` peste ${days} zile` : ''}`;
+}
+
 /** A Capacitor plugin when running as the Android app and the plugin is installed, otherwise null. */
 export function nativePlugin(name) {
   const cap = globalThis.Capacitor;
@@ -111,7 +119,7 @@ export function initialBase(st, names, def, rev) {
 }
 
 /** Allowed vehicle values; anything else (empty field, 0, typo) must never reach the routing. */
-export const VEHICLE_RANGE = { height: [1, 5], width: [1, 3], length: [2, 20], weight: [0.5, 20] };
+export const VEHICLE_RANGE = { height: [1, 5], width: [1, 3], length: [2, 20], weight: [0.5, 20], speed: [40, 130] };
 export function validDimension(key, value) {
   const n = typeof value === 'string' ? parseFloat(value.replace(',', '.')) : value;
   const [min, max] = VEHICLE_RANGE[key];

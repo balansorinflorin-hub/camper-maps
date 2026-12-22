@@ -224,3 +224,38 @@ test('variante: identice se unesc, cel mai ușor nu e mult mai lent', async () =
   const r = pickChoices([mk(100, 10, 0.002), mk(150, 14, 0), mk(300, 30, 0), mk(140, 8, 0.004)]);
   assert.deepEqual(r.map((x) => [x.kinds[0], x.timeS]), [['fast', 100], ['short', 140], ['easy', 150]]);
 });
+
+test('durate: nicio porțiune mai rapidă decât viteza vehiculului', async () => {
+  const { capLeg } = await import('../js/routing.js');
+  // 10 km at 130 km/h and 5 km at 50 km/h in one maneuver, then 6 km at 60 km/h.
+  const leg = () => ({ maneuvers: [{ length: 15, time: (10 / 130 + 5 / 50) * 3600, begin_shape_index: 0, end_shape_index: 9 }, { length: 6, time: 360, begin_shape_index: 9, end_shape_index: 12 }] });
+  const edges = [{ length: 10, speed: 130, begin_shape_index: 0 }, { length: 5, speed: 50, begin_shape_index: 5 }, { length: 6, speed: 60, begin_shape_index: 9 }];
+  const a = leg(), added = capLeg(a, 85, edges);
+  assert.ok(Math.abs(a.maneuvers[0].time - (10 / 85 + 5 / 50) * 3600) < 0.01);
+  assert.equal(a.maneuvers[1].time, 360);
+  assert.ok(Math.abs(added - 10 * 3600 * (1 / 85 - 1 / 130)) < 0.01);
+  const b = leg(); // without road data: at least the average is possible
+  capLeg(b, 80, null);
+  assert.ok(Math.abs(b.maneuvers[0].time - (15 / 80) * 3600) < 0.01);
+});
+
+test('căutare: diacritice, județ, mărime și distanță', async () => {
+  const { indexPlaces, searchPlaces, parseCoords } = await import('../js/places.js');
+  const list = indexPlaces({ counties: [['Aaa', 'RO'], ['Bbb', 'RO']], items: [['Testești', 'sat', 45, 25, 0], ['Testești', 'sat', 47, 27, 1], ['Târgu Test', 'oraș', 46, 26, 0, 90000], ['Rîtest', 'sat', 46, 26, 1]] });
+  const names = (q, near) => searchPlaces(list, q, near).map((p) => p.name + '/' + p.county);
+  assert.deepEqual(names('testesti', [47, 27]), ['Testești/Bbb', 'Testești/Aaa']);
+  assert.deepEqual(names('testesti aaa', [47, 27]), ['Testești/Aaa']);
+  assert.deepEqual(names('TARGU-TEST'), ['Târgu Test/Aaa']);
+  assert.deepEqual(names('râtest'), ['Rîtest/Bbb']);
+  assert.deepEqual(names('aaa'), []); // a county alone is not a place
+  assert.deepEqual(names('t'), []);
+  assert.deepEqual(parseCoords('45.6427, 25.5887'), [45.6427, 25.5887]);
+  assert.equal(parseCoords('strada 5, 12'), null);
+});
+
+test('ora sosirii', async () => {
+  const { fmtArrival } = await import('../js/util.js');
+  const now = new Date(2026, 11, 22, 22, 30).getTime();
+  assert.equal(fmtArrival(3600, now), '23:30');
+  assert.equal(fmtArrival(2 * 3600, now), '00:30 mâine');
+});

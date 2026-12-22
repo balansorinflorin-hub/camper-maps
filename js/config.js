@@ -167,11 +167,12 @@ export const VEHICLE_REV = 1;
 export const DEFAULT_VEHICLE = 'mine';
 export const VEHICLE_PRESETS = {
   // Height, length and weight as given by the owner; the width is the usual one for this class.
-  mine: { label: 'Camperul meu', height: 3.0, width: 2.35, length: 6.5, weight: 3.5 },
-  car_rtt: { label: 'Mașină cu cort pe plafon', height: 2.1, width: 1.9, length: 4.7, weight: 2.2 },
-  microcamper: { label: 'Microcamper / van', height: 2.4, width: 2.0, length: 5.4, weight: 3.0 },
-  campervan: { label: 'Autorulotă ≤ 3,5 t', height: 3.0, width: 2.35, length: 7.0, weight: 3.5 },
-  motorhome: { label: 'Autorulotă > 3,5 t', height: 3.3, width: 2.4, length: 8.5, weight: 5.0 },
+  // speed = the highest speed it is driven at (the owner: 80-90 km/h, motorways included).
+  mine: { label: 'Camperul meu', height: 3.0, width: 2.35, length: 6.5, weight: 3.5, speed: 85 },
+  car_rtt: { label: 'Mașină cu cort pe plafon', height: 2.1, width: 1.9, length: 4.7, weight: 2.2, speed: 130 },
+  microcamper: { label: 'Microcamper / van', height: 2.4, width: 2.0, length: 5.4, weight: 3.0, speed: 110 },
+  campervan: { label: 'Autorulotă ≤ 3,5 t', height: 3.0, width: 2.35, length: 7.0, weight: 3.5, speed: 85 },
+  motorhome: { label: 'Autorulotă > 3,5 t', height: 3.3, width: 2.4, length: 8.5, weight: 5.0, speed: 85 },
 };
 
 /** Human labels for interesting OSM tags in POI details. */

@@ -1,6 +1,6 @@
 // Current speed (GPS) and legal speed limit estimation for Romania and Moldova.
-import { roadsAround, buildingsNear } from './overpass.js?v=20261222123214';
-import { distToSegment, bearing, haversine } from './util.js?v=20261222123214';
+import { roadsAround, buildingsNear } from './overpass.js?v=20261222141559';
+import { distToSegment, bearing, haversine } from './util.js?v=20261222141559';
 
 /**
  * General limits, km/h. heavy = vehicle over 3.5 t (category C / C1 rules).

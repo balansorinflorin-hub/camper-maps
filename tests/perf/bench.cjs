@@ -62,6 +62,7 @@ function answer(q) {
         if (net.down) return rt.fulfill({ status: 504, headers: { 'access-control-allow-origin': '*' }, contentType: 'text/html', body: '<p>SINTETIC busy</p>' });
         return rt.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(answer(q)) });
       });
+      await ctx.addInitScript(() => { window.__toggle = (id) => { document.querySelector('[data-panel=layers]').click(); document.querySelector(id).click(); document.querySelector('#sheet-close').click(); }; });
       await ctx.addInitScript((ls) => {
         for (const [k, v] of Object.entries(ls)) if (localStorage.getItem('cm.' + k) == null) localStorage.setItem('cm.' + k, JSON.stringify(v));
         window.__lt = [];
@@ -99,7 +100,7 @@ function answer(q) {
     async trails() {
       const { ctx, page } = await open({ view: { c: [45.45, 25.45], z: 14 }, cats: [] });
       await settle(page); await tasks(page);
-      await page.evaluate(() => document.querySelector('#fab-hike').click());
+      await page.evaluate(() => window.__toggle('#l-hike'));
       await settle(page, 2500);
       const load = await tasks(page);
       const nodes = await page.evaluate(() => document.querySelectorAll('#map *').length);
@@ -113,7 +114,7 @@ function answer(q) {
     async drive() { // 40 fixes, one per second, 25 m/s, restrictions and speedometer on, map following
       const { ctx, page } = await open({ view: { c: [45.6, 25.6], z: 14 }, cats: [] });
       await settle(page, 300);
-      await page.evaluate(() => { document.querySelector('#fab-speed').click(); document.querySelector('#fab-locate').click(); window.__fix(45.6, 25.6, 90, 25); document.querySelector('#fab-locate').click(); document.querySelector('#fab-restr').click(); });
+      await page.evaluate(() => { window.__toggle('#l-speed'); document.querySelector('#fab-locate').click(); window.__fix(45.6, 25.6, 90, 25); document.querySelector('#fab-locate').click(); window.__toggle('#l-restr'); });
       await page.waitForTimeout(1500); await tasks(page); net.log.length = 0;
       await page.evaluate(() => { window.__mut = 0; new MutationObserver((l) => l.forEach((m) => (window.__mut += m.addedNodes.length))).observe(document.querySelector('.leaflet-marker-pane'), { childList: true, subtree: true }); });
       for (let i = 1; i <= 40; i++) { await page.evaluate((i) => window.__fix(45.6, 25.6 + i * 25 / 77900, 90, 25), i); await page.waitForTimeout(1000); }
@@ -158,7 +159,7 @@ function answer(q) {
       const bad = [], ok = (c, m) => { if (!c) bad.push(m); };
       const { ctx, page } = await open({ view: { c: [45.45, 25.45], z: 14 }, cats: ['fuel'] });
       await settle(page);
-      await page.evaluate(() => document.querySelector('#fab-hike').click());
+      await page.evaluate(() => window.__toggle('#l-hike'));
       await settle(page);
       if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
       // A pixel of a trail (red mark) and one far from every trail, in the free middle of the screen.
@@ -185,9 +186,9 @@ function answer(q) {
       ok(await page.evaluate(() => document.querySelectorAll('.tsym').length) > 0, 'no trail marks');
       // Tap the trail on a fresh page state (the popup may have moved the map).
       const goto = (z) => page.evaluate((z) => { localStorage.setItem('cm.view', JSON.stringify({ c: [45.45, 25.45], z })); localStorage.removeItem('cm.cats'); }, z);
-      await goto(14); await page.reload(); await settle(page); await page.evaluate(() => document.querySelector('#fab-hike').click()); await settle(page);
+      await goto(14); await page.reload(); await settle(page); await page.evaluate(() => window.__toggle('#l-hike')); await settle(page);
       if (px?.on) { await page.mouse.click(...px.on); await page.waitForTimeout(500); ok(await page.locator('.trail-pop').count(), 'tap on a trail opens its section'); }
-      await page.evaluate(() => document.querySelector('#fab-hike').click());
+      await page.evaluate(() => window.__toggle('#l-hike'));
       // Saved data 10 days old, servers down.
       await page.evaluate(() => new Promise((done) => { const r = indexedDB.open('camper-maps'); r.onsuccess = () => { const t = r.result.transaction('tiles', 'readwrite'); t.objectStore('tiles').openCursor().onsuccess = (e) => { const c = e.target.result; if (c) { c.update({ ...c.value, t: c.value.t - 10 * 86400000 }); c.continue(); } }; t.oncomplete = () => { r.result.close(); done(); }; }; }));
       await goto(12); await page.close(); net.down = true;

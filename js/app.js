@@ -1,14 +1,15 @@
 // Camper Maps: main UI.
-import { REGION, CATEGORIES, CAT_BY_ID, BASE_LAYERS, DEFAULT_BASE, DEFAULT_BASE_REV, HIKING_OVERLAY, VEHICLE_PRESETS, VEHICLE_REV, DEFAULT_VEHICLE, NOMINATIM } from './config.js?v=20261222123214';
-import { $, $$, esc, haversine, store, fmtDist, fmtTime, toast, fetchJSON, initialBase, nativePlugin, validDimension, VEHICLE_RANGE } from './util.js?v=20261222123214';
-import { tilesForBounds, loadPois, poiTiles, loadRestrictions, restrictionsOnRoute, hikingRoutesNear, hikingRouteGeometry, poisAlongRoute } from './overpass.js?v=20261222123214';
-import { route as calcRoute, routeChoices, ROUTE_KINDS, routeErrorText, sampleShape, bestStopIndex, maneuverGlyph } from './routing.js?v=20261222123214';
-import { Navigator, unlockAudio, beep, speak, stopSpeaking, canSpeak } from './nav.js?v=20261222123214';
-import { SpeedWatcher } from './speed.js?v=20261222123214';
-import { ageText } from './cache.js?v=20261222123214';
-import { runDiagnostics } from './diag.js?v=20261222123214';
-import { loadTrailsFor, trailTiles, getRel, allWays, wayLength, sectionPopupHTML, sectionEstimate, trailEstimate, osmcSvg, osmcLabel, parseOsmc, fmtHours, SAC, COLORS } from './trails.js?v=20261222123214';
-import { detailsHTML, findPhotos, photosHTML, weatherHTML, poiTitle, UNKNOWN_CAT } from './details.js?v=20261222123214';
+import { REGION, CATEGORIES, CAT_BY_ID, BASE_LAYERS, DEFAULT_BASE, DEFAULT_BASE_REV, HIKING_OVERLAY, VEHICLE_PRESETS, VEHICLE_REV, DEFAULT_VEHICLE, NOMINATIM } from './config.js?v=20261222141559';
+import { $, $$, esc, haversine, store, fmtDist, fmtTime, fmtArrival, toast, fetchJSON, initialBase, nativePlugin, validDimension, VEHICLE_RANGE } from './util.js?v=20261222141559';
+import { tilesForBounds, loadPois, poiTiles, loadRestrictions, restrictionsOnRoute, hikingRoutesNear, hikingRouteGeometry, poisAlongRoute } from './overpass.js?v=20261222141559';
+import { route as calcRoute, routeChoices, ROUTE_KINDS, routeErrorText, sampleShape, bestStopIndex, maneuverGlyph } from './routing.js?v=20261222141559';
+import { Navigator, unlockAudio, beep, speak, stopSpeaking, canSpeak } from './nav.js?v=20261222141559';
+import { SpeedWatcher } from './speed.js?v=20261222141559';
+import { loadPlaces, searchPlaces, fold, parseCoords, PLACE_ICONS } from './places.js?v=20261222141559';
+import { ageText } from './cache.js?v=20261222141559';
+import { runDiagnostics } from './diag.js?v=20261222141559';
+import { loadTrailsFor, trailTiles, getRel, allWays, wayLength, sectionPopupHTML, sectionEstimate, trailEstimate, osmcSvg, osmcLabel, parseOsmc, fmtHours, SAC, COLORS } from './trails.js?v=20261222141559';
+import { detailsHTML, findPhotos, photosHTML, weatherHTML, poiTitle, UNKNOWN_CAT } from './details.js?v=20261222141559';
 
 // ---------------- State ----------------
 /** Saved vehicle; an unusable saved value (0, empty) falls back to the preset instead of disabling the checks. */
@@ -21,6 +22,8 @@ function savedVehicle() {
   const base = VEHICLE_PRESETS[v.preset] || VEHICLE_PRESETS.motorhome;
   const out = { preset: v.preset };
   for (const k of Object.keys(VEHICLE_RANGE)) out[k] = validDimension(k, v[k]) ?? base[k];
+  // Saved before the speed existed, with own sizes: the owner's speed.
+  if (v.preset === 'custom' && v.speed == null) out.speed = VEHICLE_PRESETS[DEFAULT_VEHICLE].speed;
   return out;
 }
 const S = {
@@ -41,7 +44,7 @@ const S = {
   routes: [], sel: 0,
   nav: null, rerouting: false, lastReroute: 0, muted: false,
   navCtx: null, // {stops, mode} being navigated, separate from what is planned in the panel
-  restrOn: false, hikeOn: false,
+  restrOn: false, hikeOn: false, optsOpen: false,
 };
 const pois = new Map();
 const isHeavy = () => S.vehicle.weight > 3.5;
@@ -49,12 +52,14 @@ const isHeavy = () => S.vehicle.weight > 3.5;
 // ---------------- Map ----------------
 const map = L.map('map', {
   zoomControl: false,
-  maxBounds: L.latLngBounds(REGION.bounds).pad(0.15),
+  // Wide enough to show a place at the edge of the region above an open panel.
+  maxBounds: L.latLngBounds(REGION.bounds).pad(0.8),
   minZoom: 6,
 }).setView(store.get('view', { c: REGION.center }).c, store.get('view', { z: REGION.zoom }).z);
 // Points, trails and routes come from OpenStreetMap whatever the base map is.
 map.attributionControl.setPrefix(false).addAttribution('&copy; OpenStreetMap');
-L.control.zoom({ position: 'bottomright' }).addTo(map);
+// Fingers zoom by pinching; the buttons are only for a mouse.
+if (!matchMedia('(pointer: coarse)').matches) L.control.zoom({ position: 'bottomright' }).addTo(map);
 L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
 
 const baseLayers = Object.fromEntries(Object.entries(BASE_LAYERS).map(([k, v]) => [k,
@@ -202,14 +207,15 @@ function openSheet(html, ctx = null) {
   document.body.classList.add('sheet-open');
   sheetCtx = ctx;
   if (ctx === 'trail') setFollow(false); // the map is about to show the whole trail
-  $$('#fabs [data-panel]').forEach((b) => b.classList.toggle('on', b.dataset.panel === ctx));
+  const tab = { nearby: 'filters', settings: 'more', favs: 'more', along: 'route' }[ctx] || ctx;
+  $$('#bar [data-panel]').forEach((b) => b.classList.toggle('on', b.dataset.panel === tab));
 }
 function closeSheet() {
   $('#sheet').hidden = true;
   document.body.classList.remove('sheet-open');
   sheetCtx = null;
-  $$('#fabs [data-panel]').forEach((b) => b.classList.remove('on'));
-  if (S.nav) showNavRoute();
+  $$('#bar [data-panel]').forEach((b) => b.classList.remove('on'));
+  if (S.nav) { showNavRoute(); setMenu(false); }
 }
 /** Part of the map hidden by the sheet, in pixels (bottom sheet, or side panel on wide screens). */
 function sheetCover() {
@@ -225,7 +231,26 @@ function viewAt(ll, zoom) {
   map.setView(map.unproject(map.project(ll, zoom).add([-c.left / 2, c.bottom / 2]), zoom), zoom);
 }
 $('#sheet-close').onclick = closeSheet;
-$$('#fabs [data-panel]').forEach((b) =>
+/** During navigation the menu bar is hidden until asked for. */
+function setMenu(on) {
+  document.body.classList.toggle('menu-open', on);
+  $('#fab-menu').setAttribute('aria-expanded', on);
+}
+$('#fab-menu').onclick = () => setMenu(!document.body.classList.contains('menu-open'));
+// With the keyboard open there is no room for the bar. The keyboard is recognised by the height it takes,
+// not by the focus: Android's Back closes it and leaves the field focused. The bar comes back a little
+// later, so that a tap that closes the keyboard still lands on the row under the finger.
+let typingTimer, fullHeight = { w: 0, h: 0 };
+function checkKeyboard() {
+  const h = window.visualViewport?.height ?? innerHeight, w = innerWidth;
+  if (w !== fullHeight.w || h > fullHeight.h) fullHeight = { w, h };
+  clearTimeout(typingTimer);
+  if (document.activeElement?.matches?.('input') && h < fullHeight.h * 0.8) document.body.classList.add('typing');
+  else typingTimer = setTimeout(() => document.body.classList.remove('typing'), 300);
+}
+checkKeyboard();
+(window.visualViewport || window).addEventListener('resize', checkKeyboard);
+$$('#bar [data-panel]').forEach((b) =>
   b.addEventListener('click', () => (sheetCtx === b.dataset.panel ? closeSheet() : panels[b.dataset.panel]())));
 
 // Closes the topmost temporary thing; used by the Android back button and by Escape.
@@ -236,6 +261,7 @@ window.camperBack = () => {
   if (openPopup) { map.closePopup(openPopup); return true; }
   if (!$('#results').hidden) { $('#results').hidden = true; return true; }
   if (!$('#sheet').hidden) { closeSheet(); return true; }
+  if (S.nav && document.body.classList.contains('menu-open')) { setMenu(false); return true; }
   return false;
 };
 document.addEventListener('keydown', (e) => {
@@ -243,7 +269,7 @@ document.addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('li[role=button], .rt')) { e.preventDefault(); e.target.click(); }
 });
 // Tappable rows can also be reached and read by keyboard and screen readers.
-const rowObserver = new MutationObserver((ms) => ms.forEach((m) => m.target.querySelectorAll?.('li[data-id], li[data-i], li[data-rx], .rt').forEach((el) => {
+const rowObserver = new MutationObserver((ms) => ms.forEach((m) => m.target.querySelectorAll?.('li[data-id], li[data-i], li[data-rx], li[data-s], .rt').forEach((el) => {
   el.setAttribute('role', 'button');
   el.tabIndex = 0;
 })));
@@ -255,7 +281,8 @@ const panels = {
   filters() {
     openSheet(`
       <h2>Puncte de interes</h2>
-      <div class="row"><button class="btn small" id="f-ess">Doar esențiale</button><button class="btn small" id="f-all">Toate</button><button class="btn small" id="f-none">Niciunul</button></div>
+      <button class="btn primary" id="f-near" type="button">Lista celor mai apropiate</button>
+      <div class="row" style="margin-top:10px"><button class="btn small" id="f-ess">Doar esențiale</button><button class="btn small" id="f-all">Toate</button><button class="btn small" id="f-none">Niciunul</button></div>
       <div class="cats">${CATEGORIES.map((c) => `
         <label class="cat"><input type="checkbox" value="${c.id}" ${S.cats.includes(c.id) ? 'checked' : ''}>
         <span class="dot" style="background:${c.color}">${c.icon}</span>${esc(c.label)}</label>`).join('')}</div>
@@ -269,13 +296,33 @@ const panels = {
       apply();
     }));
     const setAll = (ids) => { S.cats = ids; $$('#sheet .cat input').forEach((x) => (x.checked = ids.includes(x.value))); apply(); };
+    $('#f-near').onclick = () => panels.nearby();
     $('#f-ess').onclick = () => setAll(['water', 'dump', 'fuel', 'lpg', 'parking_free', 'camper_area', 'campsite']);
     $('#f-all').onclick = () => setAll(CATEGORIES.map((c) => c.id));
     $('#f-none').onclick = () => setAll([]);
     $('#f-rad').onchange = (e) => { S.radiusKm = +e.target.value; store.set('radiusKm', S.radiusKm); renderMarkers(); };
   },
 
-  nearby() {
+  more() {
+    const row = (id, icon, t, sub) => `<button type="button" id="${id}"><span class="mi">${icon}</span><span><span class="t">${t}</span><br><span class="muted small">${sub}</span></span></button>`;
+    const v = S.vehicle;
+    openSheet(`
+      <h2>Mai mult</h2>
+      <div class="menu">
+        ${row('m-near', '📍', 'Cele mai apropiate puncte', S.pos ? 'De la locația mea' : 'De la centrul hărții')}
+        ${row('m-fav', '★', 'Favorite', S.favs.length ? `${S.favs.length} ${S.favs.length === 1 ? 'loc salvat' : 'locuri salvate'}` : 'Niciun loc salvat încă')}
+        ${row('m-veh', '🚐', 'Vehiculul meu', `${[v.height, v.width, v.length].map((n) => String(n).replace('.', ',')).join(' × ')} m, ${String(v.weight).replace('.', ',')} t, maximum ${v.speed} km/h`)}
+        ${row('m-check', '✓', 'Verifică serviciile', 'Hărți, rutare, căutare, vreme, poze')}
+      </div>`, 'more');
+    $('#m-near').onclick = () => panels.nearby();
+    $('#m-fav').onclick = () => panels.favs();
+    $('#m-veh').onclick = () => panels.settings();
+    $('#m-check').onclick = () => { panels.settings(); $('#s-diag').scrollIntoView(); $('#s-diag').click(); };
+  },
+
+  favs() { panels.nearby(true); },
+
+  nearby(onlyFavs = false) {
     const ref = refPoint();
     const list = [...pois.values()].filter(passes)
       .map((p) => ({ p, d: haversine(ref, [p.lat, p.lon]) }))
@@ -287,9 +334,9 @@ const panels = {
         <div class="grow"><div class="t">${esc(poiTitle(p))}</div><div class="muted small">${esc(c.label)}</div></div><span class="d">${fmtDist(d)}</span></li>`;
     };
     openSheet(`
-      <h2>${S.pos ? 'Lângă mine' : 'Lângă centrul hărții'}</h2>
-      ${favs.length ? `<h3>Favorite</h3><ul class="list" id="favlist">${favs.map(li).join('')}</ul><h3>Cele mai apropiate</h3>` : ''}
-      ${list.length ? `<ul class="list" id="nearlist">${list.map(li).join('')}</ul>` : `<p class="muted">${esc(statusLines.poi || 'Niciun punct încărcat aici. Apropie harta (zoom) sau activează alte categorii din POI.')}</p>`}`, 'nearby');
+      <h2>${onlyFavs ? 'Favorite' : S.pos ? 'Lângă mine' : 'Lângă centrul hărții'}</h2>
+      ${onlyFavs ? (favs.length ? `<ul class="list" id="favlist">${favs.map(li).join('')}</ul>` : '<p class="muted">Atinge un punct de pe hartă și apoi „☆ Favorit”. Locurile salvate apar aici și când cauți.</p>') : `${favs.length ? `<h3>Favorite</h3><ul class="list" id="favlist">${favs.map(li).join('')}</ul><h3>Cele mai apropiate</h3>` : ''}
+      ${list.length ? `<ul class="list" id="nearlist">${list.map(li).join('')}</ul>` : `<p class="muted">${esc(statusLines.poi || 'Niciun punct încărcat aici. Apropie harta (zoom) sau activează alte categorii din „Puncte”.')}</p>`}`}`, onlyFavs ? 'favs' : 'nearby');
     $$('#sheet li[data-id]').forEach((el) => el.addEventListener('click', () => {
       const { p } = [...list, ...favs].find((x) => x.p.id === el.dataset.id);
       showDetails(p);
@@ -300,15 +347,18 @@ const panels = {
   layers() {
     openSheet(`
       <h2>Hartă</h2>
-      ${Object.keys(BASE_LAYERS).map((k) => `<label class="chk"><input type="radio" name="base" value="${esc(k)}" ${k === S.base ? 'checked' : ''}> ${esc(k)}</label>`).join('')}
-      <h3>Straturi</h3>
       <label class="chk"><input type="checkbox" id="l-hike" ${S.hikeOn ? 'checked' : ''}> Trasee turistice marcate (pe jos)</label>
-      <label class="field">Colorează traseele după
-        <select id="l-tmode"><option value="marking" ${S.trailMode === 'marking' ? 'selected' : ''}>marcaj (culoarea de pe teren)</option><option value="difficulty" ${S.trailMode === 'difficulty' ? 'selected' : ''}>dificultate (T1–T6)</option></select></label>
-      <div class="muted small">${Object.values(SAC).map((x) => `<span class="sac" style="background:${x.c}"></span>${x.t} ${x.ro}`).join('<br>')}<br><span class="sac" style="background:#9e9e9e"></span>linie punctată = dificultate nemarcată</div>
-      <label class="chk"><input type="checkbox" id="l-restr" ${S.restrOn ? 'checked' : ''}> Restricții de gabarit pentru vehiculul meu</label>`, 'layers');
+      <label class="chk"><input type="checkbox" id="l-restr" ${S.restrOn ? 'checked' : ''}> Locuri pe unde nu încape vehiculul meu</label>
+      <label class="chk"><input type="checkbox" id="l-speed" ${S.speedOn ? 'checked' : ''}> Vitezometru cu limita de viteză</label>
+      <h3>Fundal</h3>
+      ${Object.keys(BASE_LAYERS).map((k) => `<label class="chk"><input type="radio" name="base" value="${esc(k)}" ${k === S.base ? 'checked' : ''}> ${esc(k)}</label>`).join('')}
+      <details class="box"><summary>Culorile traseelor turistice</summary>
+        <label class="field">Colorează traseele după
+          <select id="l-tmode"><option value="marking" ${S.trailMode === 'marking' ? 'selected' : ''}>marcaj (culoarea de pe teren)</option><option value="difficulty" ${S.trailMode === 'difficulty' ? 'selected' : ''}>dificultate (T1–T6)</option></select></label>
+        <p class="muted small">${Object.values(SAC).map((x) => `<span class="sac" style="background:${x.c}"></span>${x.t} ${x.ro}`).join('<br>')}<br><span class="sac" style="background:#9e9e9e"></span>linie punctată = dificultate nemarcată</p></details>`, 'layers');
     $$('#sheet input[name=base]').forEach((r) => r.addEventListener('change', () => setBase(r.value)));
     $('#l-hike').onchange = (e) => setHike(e.target.checked);
+    $('#l-speed').onchange = (e) => setSpeedo(e.target.checked);
     $('#l-restr').onchange = (e) => setRestr(e.target.checked);
     $('#l-tmode').onchange = (e) => { S.trailMode = e.target.value; store.set('trailMode', S.trailMode); redrawTrails(); };
   },
@@ -326,6 +376,8 @@ const panels = {
         <label class="field">Lungime (m)<input id="v-length" type="number" step="0.1" min="2" max="20" value="${v.length}"></label>
         <label class="field">Masă maximă (t)<input id="v-weight" type="number" step="0.1" min="0.5" max="20" value="${v.weight}"></label>
       </div>
+      <label class="field">Viteza maximă cu care mergi (km/h)<input id="v-speed" type="number" step="5" min="40" max="130" inputmode="numeric" value="${v.speed}"></label>
+      <p class="muted small">Duratele și ora sosirii se calculează cu această viteză, și pe autostradă.</p>
       <p class="muted small">Traseele ocolesc podurile joase, drumurile înguste și limitele de tonaj din OpenStreetMap. Peste 3,5 t se aplică limitele de viteză pentru categoria C.</p>
       <h3>Avertizare viteză</h3>
       <label class="chk"><input type="checkbox" id="s-sound" ${S.overSound ? 'checked' : ''}> Sunet când depășesc limita legală</label>
@@ -353,10 +405,11 @@ const panels = {
     };
     $('#v-preset').onchange = (e) => {
       const p = VEHICLE_PRESETS[e.target.value];
-      if (p) for (const k of ['height', 'width', 'length', 'weight']) $('#v-' + k).value = p[k];
+      if (p) for (const k of Object.keys(VEHICLE_RANGE)) $('#v-' + k).value = p[k];
       save();
     };
     ['height', 'width', 'length', 'weight'].forEach((k) => $('#v-' + k).addEventListener('change', () => { $('#v-preset').value = 'custom'; save(); }));
+    $('#v-speed').addEventListener('change', save);
     $('#s-sound').onchange = (e) => { S.overSound = e.target.checked; store.set('overSound', S.overSound); };
   },
 
@@ -406,7 +459,7 @@ function placeActions(ll, label) {
     ${S.hikeOn ? '<button class="btn small" data-a="hike">Trasee pe aici</button>' : ''}</div>`;
   tempLayer.clearLayers();
   setFollow(false);
-  const pop = L.popup({ closeButton: true, autoPanPaddingTopLeft: [10, 72], autoPanPaddingBottomRight: [76, 20] }).setLatLng(ll).setContent(html).openOn(map);
+  const pop = L.popup({ closeButton: true, autoPanPaddingTopLeft: [10, 72], autoPanPaddingBottomRight: [20, 80] }).setLatLng(ll).setContent(html).openOn(map);
   const el = pop.getElement();
   const lbl = label || `${ll[0].toFixed(5)}, ${ll[1].toFixed(5)}`;
   el.querySelector('[data-a=nav]').onclick = () => { map.closePopup(); S.stops = [{ ll, label: lbl }]; computeRoute(); };
@@ -428,32 +481,76 @@ async function geocode(q) {
   return fetchJSON(`${NOMINATIM}/search?format=jsonv2&limit=8&accept-language=ro&countrycodes=${REGION.countries}&viewbox=${vb[0][1]},${vb[1][0]},${vb[1][1]},${vb[0][0]}&q=${encodeURIComponent(q)}`, {}, 12000);
 }
 const shortName = (r) => r.name || r.display_name.split(',')[0];
-let searchSeq = 0;
-$('#search').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const seq = ++searchSeq;
-  const q = $('#q').value.trim();
-  const ul = $('#results');
-  if (!q) { ul.hidden = true; return; }
-  ul.innerHTML = '<li class="muted">Caut…</li>';
-  ul.hidden = false;
-  try {
-    const res = await geocode(q);
-    if (seq !== searchSeq) return; // a newer search is running
-    if (!res.length) { ul.innerHTML = '<li class="muted">Nimic găsit în România sau Moldova.</li>'; return; }
-    ul.innerHTML = res.map((r, i) => `<li data-i="${i}">${esc(r.display_name)}</li>`).join('');
-    $$('#results li[data-i]').forEach((li) => li.addEventListener('click', () => {
-      const r = res[+li.dataset.i];
-      const ll = [+r.lat, +r.lon];
-      ul.hidden = true;
-      $('#q').blur();
-      closeSheet();
-      viewAt(ll, 14);
-      placeActions(ll, r.name || r.display_name.split(',')[0]);
-    }));
-  } catch {
-    if (seq === searchSeq) ul.innerHTML = '<li class="muted">Căutarea nu a mers. Verifică internetul și încearcă din nou.</li>';
-  }
+/** Places picked lately, offered again before anything is typed. */
+function remember(x) {
+  const old = store.get('recent', []).filter((r) => r.label !== x.label || haversine(r.ll, x.ll) > 200);
+  store.set('recent', [{ ll: x.ll, label: x.label, sub: x.sub, icon: x.icon }, ...old].slice(0, 8));
+}
+/**
+ * A search field whose list appears while typing; a tap on a row chooses the place.
+ * Places come from the list inside the app. Street addresses are asked from Nominatim only on request
+ * (the last row or the keyboard's search key): its rules forbid a request at every letter.
+ */
+function attachSearch(form, input, ul, onPick) {
+  let seq = 0, rows = [];
+  const place = (p) => ({ ll: p.ll, label: p.name, sub: `${p.kind}, ${p.county}${p.cc === 'MD' ? ' (Republica Moldova)' : ''}`, icon: PLACE_ICONS[p.kind] || '📍', dist: p.dist });
+  const near = () => S.pos || [map.getCenter().lat, map.getCenter().lng];
+  /** Saved places: those matching the text, or the first few when nothing is typed yet. */
+  const favRows = (q) => {
+    const list = S.favs.map((p) => { const name = poiTitle(p); return { name, kind: 'favorit', ll: [p.lat, p.lon], pop: 0, key: fold(name), alt: '', all: ` ${fold(name)} ` }; });
+    return (q ? searchPlaces(list, q, near(), 3) : list.slice(0, 5)).map((p) => ({ ll: p.ll, label: p.name, sub: 'favorit', icon: '★', dist: haversine(near(), p.ll) }));
+  };
+  const draw = (list, note = '', q = '') => {
+    rows = list;
+    ul.innerHTML = list.map((r, i) => `<li data-s="${i}"><span class="si">${r.icon}</span><span class="grow"><span class="t">${esc(r.label)}</span>${r.sub ? `<br><span class="muted small">${esc(r.sub)}</span>` : ''}</span><span class="d">${r.dist != null ? fmtDist(r.dist) : ''}</span></li>`).join('')
+      + (note ? `<li class="muted">${esc(note)}</li>` : '')
+      + (q ? `<li data-s="more" class="more"><span class="si">⌕</span><span class="grow"><span class="t">Caută adresa „${esc(q)}”</span></span></li>` : '');
+    ul.hidden = !ul.innerHTML;
+  };
+  const suggest = async () => {
+    const my = ++seq;
+    const q = input.value.trim();
+    if (q.length < 2) { draw(q ? [] : [...favRows(''), ...store.get('recent', [])].slice(0, 8)); return; }
+    const ll = parseCoords(q);
+    if (ll) { draw([{ ll, label: q, sub: 'coordonate', icon: '📍' }]); return; }
+    let found = [];
+    try { found = searchPlaces(await loadPlaces(), q, near()).map(place); } catch {}
+    if (my === seq) draw([...favRows(q), ...found], '', q);
+  };
+  const address = async () => {
+    const my = ++seq;
+    const q = input.value.trim();
+    if (!q) { ul.hidden = true; return; }
+    const before = rows;
+    draw(before, 'Caut adresa…');
+    try {
+      const res = await geocode(q);
+      if (my !== seq) return; // something else was typed meanwhile
+      const list = res.map((r) => ({ ll: [+r.lat, +r.lon], label: shortName(r), sub: r.display_name.split(', ').slice(1, 5).join(', '), icon: '📍', dist: haversine(near(), [+r.lat, +r.lon]) }));
+      draw(list.length ? list : before, list.length ? '' : 'Nicio adresă găsită în România sau Moldova.');
+    } catch { if (my === seq) draw(before, 'Căutarea adresei nu a mers. Verifică internetul și încearcă din nou.'); }
+  };
+  input.addEventListener('input', suggest);
+  input.addEventListener('focus', () => { loadPlaces().catch(() => {}); suggest(); });
+  form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) address(); else input.focus(); });
+  ul.addEventListener('click', (e) => {
+    const li = e.target.closest('li[data-s]');
+    if (!li) return;
+    if (li.dataset.s === 'more') { address(); return; }
+    const r = rows[+li.dataset.s];
+    seq++;
+    ul.hidden = true;
+    input.blur();
+    remember(r);
+    onPick(r);
+  });
+}
+$('#results').classList.add('sug');
+attachSearch($('#search'), $('#q'), $('#results'), (r) => {
+  $('#q').value = '';
+  closeSheet();
+  viewAt(r.ll, 14);
+  placeActions(r.ll, r.label);
 });
 map.on('click', () => { $('#results').hidden = true; });
 
@@ -553,14 +650,11 @@ function setSpeedo(on) {
   S.speedOn = on;
   store.set('speedOn', on);
   $('#speedo').hidden = !(on || S.nav);
-  $('#fab-speed').classList.toggle('on', on);
-  $('#fab-speed').setAttribute('aria-pressed', on);
   if (on) { unlockAudio(); startGPS(); }
   keepAwake();
 }
 // Browsers allow sound only after a touch, also when the speedometer was already on at startup.
 document.addEventListener('pointerdown', () => { if (S.speedOn || S.nav) unlockAudio(); });
-$('#fab-speed').onclick = () => setSpeedo(!S.speedOn);
 
 // ---------------- Restrictions ----------------
 let restrSeq = 0, restrEmpty = false;
@@ -602,10 +696,8 @@ async function loadRestr() {
 }
 function setRestr(on) {
   S.restrOn = on;
-  $('#fab-restr').classList.toggle('on', on);
   loadRestr();
 }
-$('#fab-restr').onclick = () => setRestr(!S.restrOn);
 
 // ---------------- Hiking ----------------
 // Below zoom 12: Waymarked Trails tiles. From zoom 12: trails drawn from OSM with their real marking.
@@ -707,7 +799,6 @@ map.on('zoomend', updateTrailLayers);
 
 function setHike(on) {
   S.hikeOn = on;
-  $('#fab-hike').classList.toggle('on', on);
   if (on) {
     toast(map.getZoom() >= 12 ? 'Atinge un traseu ca să vezi dificultatea și durata.' : 'Apropie harta ca să vezi marcajele și dificultatea pe porțiuni.');
     loadTrails();
@@ -716,7 +807,6 @@ function setHike(on) {
     loadTrails(); // hides the trails and their status line
   }
 }
-$('#fab-hike').onclick = () => setHike(!S.hikeOn);
 map.on('click', (e) => { if (S.hikeOn && !S.nav && map.getZoom() < 12) findTrails([e.latlng.lat, e.latlng.lng]); });
 
 function openSection(w, latlng) {
@@ -874,32 +964,37 @@ function renderRoutePanel() {
     ...S.stops.map((s, i) => `<div class="wprow"><span class="wp">${i === S.stops.length - 1 ? '★' : i + 1}</span><span class="grow">${esc(s.label)}</span>
       ${i > 0 ? `<button class="btn small" data-up="${i}" title="Mută mai sus" aria-label="Mută mai sus">↑</button>` : ''}<button class="btn small" data-rm="${i}" aria-label="Șterge oprirea">✕</button></div>`),
   ].join('');
+  const field = (target, hint, label) => `<form class="rsearch" data-target="${target}"><input type="search" enterkeyhint="search" autocomplete="off" placeholder="${hint}" aria-label="${label}"><ul class="list rres sug" hidden></ul></form>`;
+  const fields = `
+    ${field('start', 'De la: locația mea (sau scrie alt loc)', 'De la')}
+    ${field('stop', S.stops.length ? 'Încă o oprire sau destinație' : 'Până la: oraș, sat, camping, vârf…', 'Până la')}
+    ${S.start && S.stops.length ? '<button class="btn small" id="r-swap" type="button">⇅ Inversează plecarea cu destinația</button>' : ''}
+    ${S.stops.length ? '' : '<p class="muted small">Poți alege și apăsând lung pe hartă sau dintr-un punct de interes.</p>'}`;
+  const avoided = [S.routeOpts.avoidTolls && 'taxe', S.routeOpts.avoidHighways && 'autostrăzi', S.routeOpts.avoidUnpaved && 'drumuri nepavate'].filter(Boolean);
   openSheet(`
     <h2>Traseu</h2>
     <div class="seg"><button data-mode="vehicle" class="${S.mode === 'vehicle' ? 'on' : ''}">Cu vehiculul</button><button data-mode="foot" class="${S.mode === 'foot' ? 'on' : ''}">Pe jos</button></div>
     <div class="wps">${rows}</div>
-    <form class="rsearch" data-target="start"><input type="search" placeholder="De la: oraș, adresă (gol = locația mea)" aria-label="De la"><button class="btn" type="submit">Caută</button><ul class="list rres" hidden></ul></form>
-    <form class="rsearch" data-target="stop"><input type="search" placeholder="${S.stops.length ? 'Adaugă încă o oprire / destinație' : 'Până la: oraș, adresă, loc'}" aria-label="Până la"><button class="btn" type="submit">Caută</button><ul class="list rres" hidden></ul></form>
-    ${S.start && S.stops.length ? '<button class="btn small" id="r-swap" type="button">⇅ Inversează start și destinație</button>' : ''}
-    ${S.stops.length ? '' : '<p class="muted small">Poți alege și apăsând lung pe hartă („Pornește de aici” / „Navighează aici”) sau dintr-un punct de interes.</p>'}
-    ${S.mode === 'vehicle' ? `
-      <label class="chk"><input type="checkbox" id="o-toll" ${S.routeOpts.avoidTolls ? 'checked' : ''}> Evită drumurile cu taxă</label>
-      <label class="chk"><input type="checkbox" id="o-hw" ${S.routeOpts.avoidHighways ? 'checked' : ''}> Evită autostrăzile</label>
-      <label class="chk"><input type="checkbox" id="o-unp" ${S.routeOpts.avoidUnpaved ? 'checked' : ''}> Evită drumurile nepavate</label>
-      <p class="muted small">Gabarit: ${S.vehicle.height} m înălțime, ${S.vehicle.width} m lățime, ${S.vehicle.length} m lungime, ${S.vehicle.weight} t. Schimbă din „Vehicul”.</p>` : '<p class="muted small">Traseul pe jos evită potecile marcate cu dificultate peste T3. Potecile fără dificultate marcată în OpenStreetMap pot apărea pe traseu: verifică-le înainte.</p>'}
-    <div class="row">
-      <button class="btn primary" id="r-calc" ${S.stops.length ? '' : 'disabled'}>Calculează traseul</button>
-      ${S.stops.length || S.routes.length ? '<button class="btn" id="r-clear">Șterge tot</button>' : ''}
-    </div>
+    ${r ? `<details class="box" id="r-edit"><summary>Adaugă o oprire sau schimbă plecarea</summary>${fields}</details>` : fields}
     ${r ? `
       <div id="r-status"></div>
       ${r.warnings.length ? `<div class="alert warn">${r.warnings.map(esc).join('<br>')}</div>` : ''}
       <div class="row">
         <button class="btn primary" id="r-go">Pornește navigația</button>
         <button class="btn" id="r-along">Apă, deversare, benzină pe traseu</button>
-      </div>
-      <h3>Indicații</h3>
-      <ol class="man">${r.maneuvers.map((m) => `<li><span class="g">${m.waypoint ? '📍' : maneuverGlyph(m.type)}</span><span>${esc(m.instruction)}</span><span class="l">${m.length ? fmtDist(m.length * 1000) : ''}</span></li>`).join('')}</ol>` : ''}`, 'route');
+      </div>` : ''}
+    ${S.mode === 'vehicle' ? `
+      <details class="box" id="r-opts" ${S.optsOpen ? 'open' : ''}><summary>Opțiuni${avoided.length ? `: fără ${avoided.join(', ')}` : ''}</summary>
+      <label class="chk"><input type="checkbox" id="o-toll" ${S.routeOpts.avoidTolls ? 'checked' : ''}> Evită drumurile cu taxă</label>
+      <label class="chk"><input type="checkbox" id="o-hw" ${S.routeOpts.avoidHighways ? 'checked' : ''}> Evită autostrăzile</label>
+      <label class="chk"><input type="checkbox" id="o-unp" ${S.routeOpts.avoidUnpaved ? 'checked' : ''}> Evită drumurile nepavate</label></details>
+      <p class="muted small">Calculat pentru ${S.vehicle.height} × ${S.vehicle.width} × ${S.vehicle.length} m, ${S.vehicle.weight} t și maximum ${S.vehicle.speed} km/h. <button class="link" id="r-veh" type="button">Schimbă</button></p>` : '<p class="muted small">Traseul pe jos evită potecile marcate cu dificultate peste T3. Potecile fără dificultate marcată în OpenStreetMap pot apărea pe traseu: verifică-le înainte.</p>'}
+    <div class="row">
+      <button class="btn ${r ? '' : 'primary'}" id="r-calc" ${S.stops.length ? '' : 'disabled'}>${r ? 'Recalculează' : 'Calculează traseul'}</button>
+      ${S.stops.length || S.routes.length ? '<button class="btn" id="r-clear">Șterge tot</button>' : ''}
+    </div>
+    ${r ? `<details class="box"><summary>Indicații pas cu pas</summary>
+      <ol class="man">${r.maneuvers.map((m) => `<li><span class="g">${m.waypoint ? '📍' : maneuverGlyph(m.type)}</span><span>${esc(m.instruction)}</span><span class="l">${m.length ? fmtDist(m.length * 1000) : ''}</span></li>`).join('')}</ol></details>` : ''}`, 'route');
   $('#sheet').scrollTop = scroll;
   renderRouteStatus();
 
@@ -916,26 +1011,16 @@ function renderRoutePanel() {
   const opt = (id, key) => { const el = $(id); if (el) el.onchange = () => { S.routeOpts[key] = el.checked; store.set('routeOpts', S.routeOpts); if (S.routes.length) { invalidateRoutes(); renderRoutePanel(); } }; };
   opt('#o-toll', 'avoidTolls'); opt('#o-hw', 'avoidHighways'); opt('#o-unp', 'avoidUnpaved');
   $('#r-calc').onclick = () => computeRoute();
-  $$('#sheet form.rsearch').forEach((f) => f.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const q = f.querySelector('input').value.trim();
-    const ul = f.querySelector('ul');
-    if (!q) { if (f.dataset.target === 'start') { S.start = null; invalidateRoutes(); renderWaypoints(); renderRoutePanel(); } return; }
-    ul.hidden = false;
-    ul.innerHTML = '<li class="muted">Caut…</li>';
-    try {
-      const res = await geocode(q);
-      if (!res.length) { ul.innerHTML = '<li class="muted">Nimic găsit în România sau Moldova.</li>'; return; }
-      ul.innerHTML = res.map((r, i) => `<li data-i="${i}"><span class="grow">${esc(r.display_name)}</span></li>`).join('');
-      ul.querySelectorAll('li[data-i]').forEach((li) => li.addEventListener('click', () => {
-        const r = res[+li.dataset.i];
-        const pt = { ll: [+r.lat, +r.lon], label: shortName(r) };
-        if (f.dataset.target === 'start') S.start = pt; else S.stops.push(pt);
-        invalidateRoutes();
-        renderWaypoints();
-        if (S.start && S.stops.length) computeRoute(); else renderRoutePanel();
-      }));
-    } catch { ul.innerHTML = '<li class="muted">Căutarea nu a mers. Încearcă din nou.</li>'; }
+  $('#r-opts')?.addEventListener('toggle', (e) => { S.optsOpen = e.target.open; });
+  const veh = $('#r-veh');
+  if (veh) veh.onclick = () => panels.settings();
+  $$('#sheet form.rsearch').forEach((f) => attachSearch(f, f.querySelector('input'), f.querySelector('ul'), (x) => {
+    const pt = { ll: x.ll, label: x.label };
+    if (f.dataset.target === 'start') S.start = pt; else S.stops.push(pt);
+    invalidateRoutes();
+    renderWaypoints();
+    // The destination is known: show the ways to get there without another tap.
+    if (S.stops.length && (S.start || S.pos)) computeRoute(); else renderRoutePanel();
   }));
   const swap = $('#r-swap');
   if (swap) swap.onclick = () => {
@@ -969,9 +1054,9 @@ function easierText(x) {
 function renderRouteStatus() {
   const box = $('#r-status');
   if (!box) return;
-  box.innerHTML = `<div class="routes">${S.routes.map((x, i) => `<div class="rt ${i === S.sel ? 'sel' : ''}" data-r="${i}" aria-pressed="${i === S.sel}">${x.kinds ? `<div class="rk">${x.kinds.map((k) => ROUTE_KINDS[k]).join(' · ')}</div>` : ''}<b>${fmtTime(x.timeS)}</b> · ${x.lengthKm.toFixed(1).replace('.', ',')} km
-    <span class="muted small">${x.kinds ? '' : i ? 'alternativă' : 'recomandat'}${easierText(x)}${x.hasToll ? ' · cu taxă' : ''}${x.hasHighway ? ' · autostradă' : ''}${Array.isArray(x.restr) ? (x.restr.length ? ' · ⚠ restricții gabarit' : ' · ✓ gabarit') : ''}</span></div>`).join('')}</div>
-    ${S.routes.failed?.length ? `<p class="muted small">Serverul nu a răspuns pentru: ${S.routes.failed.map((k) => ROUTE_KINDS[k].toLowerCase()).join(', ')}. Apasă din nou „Calculează traseul”.</p>` : ''}
+  box.innerHTML = `<div class="routes">${S.routes.map((x, i) => `<div class="rt ${i === S.sel ? 'sel' : ''}" data-r="${i}" aria-pressed="${i === S.sel}">${x.kinds ? `<div class="rk">${x.kinds.map((k) => ROUTE_KINDS[k]).join(' · ')}</div>` : ''}<b>${fmtTime(x.timeS)}</b> · ${x.lengthKm.toFixed(1).replace('.', ',')} km · <span class="eta">ajungi la ${fmtArrival(x.timeS)}</span><br>
+    <span class="muted small">${[x.kinds ? '' : i ? 'alternativă' : 'recomandat', easierText(x), x.hasToll && 'cu taxă', x.hasHighway && 'autostradă', Array.isArray(x.restr) && (x.restr.length ? '⚠ restricții gabarit' : '✓ gabarit')].filter(Boolean).join(' · ')}</span></div>`).join('')}</div>
+    ${S.routes.failed?.length ? `<p class="muted small">Serverul nu a răspuns pentru: ${S.routes.failed.map((k) => ROUTE_KINDS[k].toLowerCase()).join(', ')}. Apasă „Recalculează”.</p>` : ''}
     ${S.routes.length > 1 && S.mode === 'vehicle' ? '<p class="muted small">„Cel mai ușor” înseamnă cele mai puține viraje și intersecții și fără drumuri nepavate cunoscute. Panta și lățimea reală a drumului nu sunt incluse.</p>' : ''}
     ${restrHTML(S.routes[S.sel])}`;
   $$('#r-status [data-r]').forEach((d) => d.addEventListener('click', () => selectRoute(+d.dataset.r)));
@@ -1021,7 +1106,7 @@ function fitRoute() {
   if (!r) return;
   setFollow(false);
   const c = sheetCover();
-  map.fitBounds(L.latLngBounds(r.shape), { paddingTopLeft: [c.left + 20, 72], paddingBottomRight: [innerWidth - $('#fabs').getBoundingClientRect().left + 12, c.bottom + 20] });
+  map.fitBounds(L.latLngBounds(r.shape), { paddingTopLeft: [c.left + 20, 112], paddingBottomRight: [20, Math.max(c.bottom, 60) + 20] });
 }
 
 function drawRoutes() {
@@ -1146,9 +1231,10 @@ function startNav() {
   $('#nb-glyph').textContent = '⌛';
   $('#nb-dist').textContent = '';
   $('#nb-text').textContent = 'Aștept semnal GPS…';
-  $('#nb-remaining').textContent = `${fmtDist(r.lengthKm * 1000)} · ${fmtTime(r.timeS)}`;
+  $('#nb-remaining').textContent = remainingText(r.lengthKm * 1000, r.timeS);
   $('#navbar').classList.remove('off');
   document.body.classList.add('navigating');
+  setMenu(false);
   $('#navbar').hidden = false;
   $('#speedo').hidden = false;
   closeSheet();
@@ -1165,6 +1251,7 @@ function stopNav() {
   $('#navbar').hidden = true;
   $('#speedo').hidden = !S.speedOn;
   S.navCtx = null;
+  setMenu(false);
   keepAwake();
   stopSpeaking();
 }
@@ -1181,12 +1268,13 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function navTick(gp) {
   S.nav.update(S.pos, gp.coords.speed, gp.coords.accuracy);
 }
+const remainingText = (m, s) => `${fmtDist(m)} · ${fmtTime(s)} · sosire ${fmtArrival(s)}`;
 function renderNav(st) {
   $('#nb-glyph').textContent = st.glyph;
   $('#nb-dist').textContent = fmtDist(st.distToNext);
   $('#nb-dist').hidden = st.distToNext == null;
   $('#nb-text').textContent = st.instruction;
-  $('#nb-remaining').textContent = st.arrived ? '' : `${fmtDist(st.remaining)} · ${fmtTime(st.remainingS)}`;
+  $('#nb-remaining').textContent = st.arrived ? '' : remainingText(st.remaining, st.remainingS);
   $('#navbar').classList.toggle('off', st.offRoute);
 }
 async function reroute(pos, force = false) {
@@ -1199,7 +1287,7 @@ async function reroute(pos, force = false) {
   const sameStops = () => stops.length === ctx.stops.length && stops.every((s, i) => s === ctx.stops[i]);
   try {
     toast('Recalculez traseul…', 2000);
-    const [r] = await calcRoute([pos, ...stops.map((s) => s.ll)], ctx.mode, S.vehicle, S.routeOpts, ctx.kind);
+    const [r] = await calcRoute([pos, ...stops.map((s) => s.ll)], ctx.mode, S.vehicle, { ...S.routeOpts, single: true }, ctx.kind);
     if (!current() || !sameStops()) return;
     S.nav = newNavigator(r);
     // Leave alone what is being planned in the panel; closing it shows the navigated route again.
