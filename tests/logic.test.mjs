@@ -214,3 +214,13 @@ test('un marcaj OSM răuvoitor nu poate ieși din atributul SVG', async () => {
   assert.ok(!osmcSvg(parseOsmc('"/><img src=x onerror=alert(1)>:white')).includes('<img'));
   assert.ok(osmcSvg(parseOsmc('red:white:red_stripe')).includes('#d32f2f'));
 });
+
+test('variante: identice se unesc, cel mai ușor nu e mult mai lent', async () => {
+  const { pickChoices } = await import('../js/routing.js');
+  const mk = (timeS, lengthKm, zig) => ({ timeS, lengthKm, maneuvers: [], shape: Array.from({ length: 40 }, (_, i) => [45 + i * 0.001, 25 + (i % 2) * zig]) });
+  const one = pickChoices([mk(100, 10, 0), mk(101, 10.01, 0)]);
+  assert.equal(one.length, 1);
+  assert.deepEqual(one[0].kinds, ['fast', 'short', 'easy']);
+  const r = pickChoices([mk(100, 10, 0.002), mk(150, 14, 0), mk(300, 30, 0), mk(140, 8, 0.004)]);
+  assert.deepEqual(r.map((x) => [x.kinds[0], x.timeS]), [['fast', 100], ['short', 140], ['easy', 150]]);
+});

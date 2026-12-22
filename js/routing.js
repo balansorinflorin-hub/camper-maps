@@ -1,14 +1,15 @@
 // Routing through the public Valhalla server (FOSSGIS), no API key needed.
 import { VALHALLA } from './config.js?v=20261222094649';
-import { fetchJSON, decodePolyline, haversine, distToSegment } from './util.js?v=20261222094649';
+import { fetchJSON, decodePolyline, haversine, distToSegment, bearing } from './util.js?v=20261222094649';
 
 /**
  * @param {Array<[lat,lon]>} points  start, stops..., destination
  * @param {'vehicle'|'foot'} mode
  * @param {{height,width,length,weight}} v vehicle
  * @param {{avoidTolls,avoidHighways,avoidUnpaved}} opts
+ * @param {'fast'|'short'|'easy'} kind what the server should favour (vehicle only)
  */
-export async function route(points, mode, v, opts = {}) {
+export async function route(points, mode, v, opts = {}, kind = 'fast') {
   const locations = points.map((p) => ({ lat: p[0], lon: p[1], type: 'break' }));
   let costing, costing_options;
   if (mode === 'foot') {
@@ -23,6 +24,9 @@ export async function route(points, mode, v, opts = {}) {
       use_highways: opts.avoidHighways ? 0 : 1,
       exclude_unpaved: !!opts.avoidUnpaved,
     };
+    if (kind === 'short') common.shortest = true;
+    // Easy to drive: few turns, no tracks, lanes between houses, access roads or unpaved roads.
+    if (kind === 'easy') Object.assign(common, { maneuver_penalty: 40, use_tracks: 0, use_living_streets: 0, service_penalty: 120, exclude_unpaved: true });
     if (v.weight > 3.5) {
       costing = 'truck';
       costing_options = {
@@ -30,7 +34,7 @@ export async function route(points, mode, v, opts = {}) {
           ...common, axle_load: Math.max(2, v.weight / 2),
           axle_count: 2, hazmat: false,
           // A motorhome is not a lorry: don't punish small roads as much as for a truck.
-          low_class_penalty: 5, hgv_no_access_penalty: 300,
+          low_class_penalty: kind === 'easy' ? 60 : 5, hgv_no_access_penalty: 300,
         },
       };
     } else {
@@ -41,11 +45,66 @@ export async function route(points, mode, v, opts = {}) {
   const body = {
     locations, costing, costing_options,
     units: 'kilometers', language: 'ro-RO', directions_type: 'instructions',
-    alternates: points.length === 2 && mode !== 'foot' ? 1 : 0,
+    alternates: points.length === 2 && mode !== 'foot' && kind === 'fast' ? 2 : 0,
   };
   const res = await fetchJSON(`${VALHALLA}/route?json=${encodeURIComponent(JSON.stringify(body))}`, {}, 40000);
   return [res.trip, ...(res.alternates || []).map((a) => a.trip)]
     .map((trip) => normalizeTrip(trip, points, mode, res.warnings));
+}
+
+export const ROUTE_KINDS = { fast: 'Cel mai rapid', short: 'Cel mai scurt', easy: 'Cel mai ușor' };
+
+/**
+ * How demanding a route is to drive with a large vehicle: degrees of steering along the road (measured
+ * every ~25 m), plus turns at junctions and unpaved stretches. Only for comparing routes of one trip.
+ */
+export function drivingEffort(r) {
+  const pts = [r.shape[0]];
+  for (const p of r.shape) if (haversine(pts[pts.length - 1], p) >= 25) pts.push(p);
+  let turn = 0;
+  for (let i = 2; i < pts.length; i++) turn += Math.abs(((bearing(pts[i - 1], pts[i]) - bearing(pts[i - 2], pts[i - 1]) + 540) % 360) - 180);
+  const roughKm = r.maneuvers.reduce((s, m) => s + (m.rough ? m.length || 0 : 0), 0);
+  return turn + 90 * r.maneuvers.length + 500 * roughKm;
+}
+
+/**
+ * From all routes received, the fastest, the shortest and the easiest one (not more than 60% slower than
+ * the fastest). Practically identical choices become one route carrying several labels in `kinds`.
+ */
+export function pickChoices(all) {
+  for (const r of all) r.effort = drivingEffort(r);
+  const min = (list, f) => list.reduce((a, b) => (f(b) < f(a) ? b : a));
+  const fast = min(all, (r) => r.timeS);
+  const picks = {
+    fast,
+    short: min(all, (r) => r.lengthKm),
+    easy: min(all.filter((r) => r.timeS <= fast.timeS * 1.6), (r) => r.effort),
+  };
+  const close = (a, b, tol) => Math.abs(a - b) <= tol * Math.max(a, b);
+  const out = [];
+  for (const [kind, r] of Object.entries(picks)) {
+    const same = out.find((o) => o === r || (close(o.lengthKm, r.lengthKm, 0.005) && close(o.timeS, r.timeS, 0.02) && close(o.effort, r.effort, 0.05)));
+    if (same) same.kinds.push(kind);
+    else { r.kinds = [kind]; out.push(r); }
+  }
+  return out;
+}
+
+/**
+ * The choices offered for a trip. For a vehicle: fastest, shortest, easiest, all respecting its size.
+ * `failed` on the result lists the kinds the server gave no answer for.
+ */
+export async function routeChoices(points, mode, v, opts) {
+  const all = await route(points, mode, v, opts);
+  if (mode === 'foot') return all;
+  const failed = [];
+  for (const kind of ['short', 'easy']) { // one at a time: it is a shared public server
+    try { all.push(...await route(points, mode, v, opts, kind)); } catch { failed.push(kind); }
+  }
+  const out = pickChoices(all);
+  // Without the server's answer for a kind, do not claim that another route is the best of that kind.
+  for (const r of out) r.kinds = r.kinds.filter((k) => !failed.includes(k));
+  return Object.assign(out.filter((r) => r.kinds.length), { failed });
 }
 
 /** Readable Romanian message for a failed route() call. */

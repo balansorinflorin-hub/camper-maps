@@ -23,21 +23,26 @@ function encode(points) {
   return out;
 }
 function valhalla(req) {
+  // M.variants: the fast road winds, the short one is slow, the easy one is long and straight.
+  const o = Object.values(req.costing_options)[0];
+  const kind = o.shortest ? 'short' : o.maneuver_penalty ? 'easy' : 'fast';
+  const sum = !M.variants ? [2, 120] : { fast: [2, 120], short: [1.5, 180], easy: [2.4, 150] }[kind];
+  const wind = M.variants && kind !== 'easy' ? 0.002 : 0;
   const trip = () => {
     const legs = [];
     for (let i = 1; i < req.locations.length; i++) {
       const a = req.locations[i - 1], b = req.locations[i], n = 40;
-      const pts = Array.from({ length: n + 1 }, (_, k) => [a.lat + ((b.lat - a.lat) * k) / n, a.lon + ((b.lon - a.lon) * k) / n]);
+      const pts = Array.from({ length: n + 1 }, (_, k) => [a.lat + ((b.lat - a.lat) * k) / n, a.lon + ((b.lon - a.lon) * k) / n + (k > 0 && k < n ? (k % 2 ? wind : -wind) : 0)]);
       legs.push({ shape: encode(pts), maneuvers: [
         { type: 1, instruction: 'Porniți pe Strada Test.', begin_shape_index: 0, end_shape_index: 20, length: 1, time: 60 },
         { type: 10, instruction: 'Faceți dreapta pe Strada Test Foarte Lungă cu Nume Inventat.', verbal_transition_alert_instruction: 'Faceți dreapta.', verbal_pre_transition_instruction: 'Faceți dreapta.', begin_shape_index: 20, end_shape_index: n, length: 1, time: 60 },
         { type: 4, instruction: 'Ați ajuns la destinație.', begin_shape_index: n, end_shape_index: n, length: 0, time: 0 }] });
     }
-    return { legs, summary: { length: 2, time: 120 * legs.length, has_toll: false, has_highway: false } };
+    return { legs, summary: { length: sum[0], time: sum[1] * legs.length, has_toll: false, has_highway: false } };
   };
   return { trip: trip(), alternates: req.alternates ? [{ trip: trip() }] : [] };
 }
-const M = { restrictionDelay: 0, routeFail: null, routes: [], slowPhotos: false, restr: [] };
+const M = { variants: false, restrictionDelay: 0, routeFail: null, routes: [], slowPhotos: false, restr: [] };
 const way = (id, tags, geom) => ({ type: 'way', id, tags, geometry: geom.map(([lat, lon]) => ({ lat, lon })) });
 function overpass(q) {
   if (/is_in\(/.test(q) || /way\(around:\d+,[^)]*\)\[highway/.test(q)) {
@@ -266,6 +271,24 @@ function stub() {
     ok(true, 'eroare de rutare explicată');
   });
 
+  await step('cel mai rapid, cel mai scurt, cel mai ușor', async () => {
+    M.variants = true;
+    await p.click('#r-calc');
+    await p.waitForSelector('#r-go');
+    const cards = await p.locator('#r-status .rt').allInnerTexts();
+    ok(cards.length === 3 && /Cel mai rapid/.test(cards[0]) && /Cel mai scurt/.test(cards[1]) && /Cel mai ușor/.test(cards[2]), 'trei variante', JSON.stringify(cards));
+    ok(/mai puține viraje/.test(cards[2]), 'spune de ce e mai ușor');
+    const sent = M.routes.slice(-3).map((r) => r.costing_options.auto);
+    ok(sent.every((a) => a.height === 3.3 && a.length === 6.5 && a.weight === 3.5), 'gabaritul se aplică la toate variantele', JSON.stringify(sent));
+    await shot(p, 'variante');
+    await p.locator('#r-status .rt').nth(2).click();
+    ok(await stored(p, 'routePref') === 'easy', 'alegerea se ține minte');
+    await p.click('#r-calc');
+    await p.waitForSelector('#r-go');
+    ok(/Cel mai ușor/.test(await txt(p, '#r-status .rt.sel')), 'varianta preferată e aleasă data viitoare');
+    M.variants = false;
+  });
+
   await step('navigație: oprire, abatere, revenire, sosire', async () => {
     await p.click('#r-calc');
     await p.waitForSelector('#r-go');
@@ -301,7 +324,7 @@ function stub() {
     for (let k = 0; k < 3; k++) await gps(p, at(200, 530 + 10 * k));
     await p.waitForFunction(() => !document.querySelector('#navbar').classList.contains('off'));
     const last = M.routes.at(-1);
-    ok(M.routes.length === before + 2 && last.locations.length === 2 && Math.abs(last.locations[1].lat - at(400)[0]) < 1e-5, 'recalculare spre destinație, fără oprirea deja atinsă');
+    ok(M.routes.length === before + 2 && last.costing_options.auto.maneuver_penalty && last.locations.length === 2 && Math.abs(last.locations[1].lat - at(400)[0]) < 1e-5, 'recalculare spre destinație, fără oprirea deja atinsă');
     for (let k = 1; k <= 11; k++) await gps(p, at(200 + 18.2 * k, 550 - 50 * k));
     ok(/Ați ajuns la destinație/.test(await txt(p, '#nb-text')), 'sosire', await txt(p, '#nb-text'));
     ok((await p.evaluate(() => window.__said)).filter((s) => s === 'Ați ajuns la destinație.').length === 1, 'sosirea anunțată o dată');

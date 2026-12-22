@@ -1,8 +1,8 @@
 // Camper Maps: main UI.
-import { REGION, CATEGORIES, CAT_BY_ID, BASE_LAYERS, DEFAULT_BASE, DEFAULT_BASE_REV, HIKING_OVERLAY, VEHICLE_PRESETS, NOMINATIM } from './config.js?v=20261222094649';
+import { REGION, CATEGORIES, CAT_BY_ID, BASE_LAYERS, DEFAULT_BASE, DEFAULT_BASE_REV, HIKING_OVERLAY, VEHICLE_PRESETS, VEHICLE_REV, DEFAULT_VEHICLE, NOMINATIM } from './config.js?v=20261222094649';
 import { $, $$, esc, haversine, store, fmtDist, fmtTime, toast, fetchJSON, initialBase, nativePlugin, validDimension, VEHICLE_RANGE } from './util.js?v=20261222094649';
 import { tilesForBounds, loadPois, poiTiles, loadRestrictions, restrictionsOnRoute, hikingRoutesNear, hikingRouteGeometry, poisAlongRoute } from './overpass.js?v=20261222094649';
-import { route as calcRoute, routeErrorText, sampleShape, bestStopIndex, maneuverGlyph } from './routing.js?v=20261222094649';
+import { route as calcRoute, routeChoices, ROUTE_KINDS, routeErrorText, sampleShape, bestStopIndex, maneuverGlyph } from './routing.js?v=20261222094649';
 import { Navigator, unlockAudio, beep, speak, stopSpeaking, canSpeak } from './nav.js?v=20261222094649';
 import { SpeedWatcher } from './speed.js?v=20261222094649';
 import { ageText } from './cache.js?v=20261222094649';
@@ -13,7 +13,11 @@ import { detailsHTML, findPhotos, photosHTML, weatherHTML, poiTitle, UNKNOWN_CAT
 // ---------------- State ----------------
 /** Saved vehicle; an unusable saved value (0, empty) falls back to the preset instead of disabling the checks. */
 function savedVehicle() {
-  const v = store.get('vehicle', null) || { preset: 'microcamper' };
+  if (store.get('vehicleRev', 0) < VEHICLE_REV) {
+    store.set('vehicleRev', VEHICLE_REV);
+    store.set('vehicle', { preset: DEFAULT_VEHICLE, ...VEHICLE_PRESETS[DEFAULT_VEHICLE] });
+  }
+  const v = store.get('vehicle', null) || { preset: DEFAULT_VEHICLE };
   const base = VEHICLE_PRESETS[v.preset] || VEHICLE_PRESETS.motorhome;
   const out = { preset: v.preset };
   for (const k of Object.keys(VEHICLE_RANGE)) out[k] = validDimension(k, v[k]) ?? base[k];
@@ -33,6 +37,7 @@ const S = {
   start: null, // {ll,label} or null for "my location"
   stops: [], // [{ll,label}]
   mode: 'vehicle',
+  routePref: store.get('routePref', 'fast'), // 'fast' | 'short' | 'easy'
   routes: [], sel: 0,
   nav: null, rerouting: false, lastReroute: 0, muted: false,
   navCtx: null, // {stops, mode} being navigated, separate from what is planned in the panel
@@ -946,14 +951,30 @@ function renderRoutePanel() {
   const along = $('#r-along');
   if (along) along.onclick = () => showAlongRoute(along);
 }
+/** Choose a route and remember its kind for the next trips and for recalculating on the way. */
+function selectRoute(i) {
+  S.sel = i;
+  const { kinds } = S.routes[i];
+  if (kinds && !kinds.includes(S.routePref)) { S.routePref = kinds[0]; store.set('routePref', S.routePref); }
+  drawRoutes(); renderRoutePanel();
+}
+/** "cu 35% mai puține viraje decât cel rapid" for the easiest route, when it is a different one. */
+function easierText(x) {
+  const fast = S.routes.find((r) => r.kinds?.includes('fast'));
+  if (!fast || x === fast || !x.kinds?.includes('easy')) return '';
+  const pct = Math.round((1 - x.effort / fast.effort) * 100);
+  return pct >= 5 ? `cu ${pct}% mai puține viraje și intersecții decât cel rapid` : '';
+}
 /** Route choices and size check, refreshed on their own so that typing and scrolling are not disturbed. */
 function renderRouteStatus() {
   const box = $('#r-status');
   if (!box) return;
-  box.innerHTML = `<div class="routes">${S.routes.map((x, i) => `<div class="rt ${i === S.sel ? 'sel' : ''}" data-r="${i}" aria-pressed="${i === S.sel}"><b>${fmtTime(x.timeS)}</b> · ${x.lengthKm.toFixed(1).replace('.', ',')} km
-    <span class="muted small">${i ? 'alternativă' : 'recomandat'}${x.hasToll ? ' · cu taxă' : ''}${x.hasHighway ? ' · autostradă' : ''}${Array.isArray(x.restr) ? (x.restr.length ? ' · ⚠ restricții gabarit' : ' · ✓ gabarit') : ''}</span></div>`).join('')}</div>
+  box.innerHTML = `<div class="routes">${S.routes.map((x, i) => `<div class="rt ${i === S.sel ? 'sel' : ''}" data-r="${i}" aria-pressed="${i === S.sel}">${x.kinds ? `<div class="rk">${x.kinds.map((k) => ROUTE_KINDS[k]).join(' · ')}</div>` : ''}<b>${fmtTime(x.timeS)}</b> · ${x.lengthKm.toFixed(1).replace('.', ',')} km
+    <span class="muted small">${x.kinds ? '' : i ? 'alternativă' : 'recomandat'}${easierText(x)}${x.hasToll ? ' · cu taxă' : ''}${x.hasHighway ? ' · autostradă' : ''}${Array.isArray(x.restr) ? (x.restr.length ? ' · ⚠ restricții gabarit' : ' · ✓ gabarit') : ''}</span></div>`).join('')}</div>
+    ${S.routes.failed?.length ? `<p class="muted small">Serverul nu a răspuns pentru: ${S.routes.failed.map((k) => ROUTE_KINDS[k].toLowerCase()).join(', ')}. Apasă din nou „Calculează traseul”.</p>` : ''}
+    ${S.routes.length > 1 && S.mode === 'vehicle' ? '<p class="muted small">„Cel mai ușor” înseamnă cele mai puține viraje și intersecții și fără drumuri nepavate cunoscute. Panta și lățimea reală a drumului nu sunt incluse.</p>' : ''}
     ${restrHTML(S.routes[S.sel])}`;
-  $$('#r-status [data-r]').forEach((d) => d.addEventListener('click', () => { S.sel = +d.dataset.r; drawRoutes(); renderRoutePanel(); }));
+  $$('#r-status [data-r]').forEach((d) => d.addEventListener('click', () => selectRoute(+d.dataset.r)));
   $$('#r-status [data-rx]').forEach((li) => li.addEventListener('click', () => {
     const x = S.routes[S.sel].restr[+li.dataset.rx];
     viewAt([x.lat, x.lon], 17);
@@ -980,10 +1001,10 @@ async function computeRoute() {
   renderWaypoints();
   openSheet('<h2>Traseu</h2><p class="muted">Calculez traseul…</p>', 'route');
   try {
-    const routes = await calcRoute([from, ...S.stops.map((s) => s.ll)], S.mode, S.vehicle, S.routeOpts);
+    const routes = await routeChoices([from, ...S.stops.map((s) => s.ll)], S.mode, S.vehicle, S.routeOpts);
     if (seq !== routeSeq) return; // cancelled or replaced meanwhile
     S.routes = routes;
-    S.sel = 0;
+    S.sel = Math.max(0, routes.findIndex((r) => r.kinds?.includes(S.routePref)));
     drawRoutes();
     if (S.mode === 'vehicle') S.routes.forEach(checkRouteRestrictions);
   } catch (e) {
@@ -1008,7 +1029,7 @@ function drawRoutes() {
   S.routes.forEach((r, i) => {
     if (i === S.sel) return;
     L.polyline(r.shape, { color: '#7d8a82', weight: 6, opacity: 0.7 })
-      .on('click', () => { S.sel = i; drawRoutes(); renderRoutePanel(); }).addTo(routeLayer);
+      .on('click', () => selectRoute(i)).addTo(routeLayer);
   });
   const r = S.routes[S.sel] || S.nav?.route;
   if (!r) return;
@@ -1118,7 +1139,8 @@ function startNav() {
   startGPS();
   if (S.start && S.pos && haversine(S.start.ll, S.pos) > 300) toast('Traseul pornește din alt punct decât locația ta, așa că îl recalculez de unde ești.', 5000);
   else if (!canSpeak() && !S.muted) toast('Telefonul nu oferă voce. Urmărește indicațiile de pe ecran.', 5000);
-  S.navCtx = { stops: [...S.stops], mode: r.mode };
+  const kind = !r.kinds || r.kinds.includes(S.routePref) ? S.routePref : r.kinds[0];
+  S.navCtx = { stops: [...S.stops], mode: r.mode, kind };
   S.nav = newNavigator(r);
   setFollow(true);
   $('#nb-glyph').textContent = '⌛';
@@ -1177,7 +1199,7 @@ async function reroute(pos, force = false) {
   const sameStops = () => stops.length === ctx.stops.length && stops.every((s, i) => s === ctx.stops[i]);
   try {
     toast('Recalculez traseul…', 2000);
-    const [r] = await calcRoute([pos, ...stops.map((s) => s.ll)], ctx.mode, S.vehicle, S.routeOpts);
+    const [r] = await calcRoute([pos, ...stops.map((s) => s.ll)], ctx.mode, S.vehicle, S.routeOpts, ctx.kind);
     if (!current() || !sameStops()) return;
     S.nav = newNavigator(r);
     // Leave alone what is being planned in the panel; closing it shows the navigated route again.
