@@ -1,6 +1,9 @@
 // POI details: tags, photos (OSM image / Wikimedia Commons / Wikidata), review links, weather.
-import { CAT_BY_ID, TAG_LABELS, VALUE_LABELS, COMMONS_API, WIKIDATA_API, OPEN_METEO } from './config.js?v=20261212222011';
-import { esc, fetchJSON, fmtDist, haversine } from './util.js?v=20261212222011';
+import { CAT_BY_ID, TAG_LABELS, VALUE_LABELS, COMMONS_API, WIKIDATA_API, OPEN_METEO } from './config.js?v=20261222141559';
+import { esc, fetchJSON, fmtDist, haversine } from './util.js?v=20261222141559';
+
+/** For favorites saved in a category that no longer exists. */
+export const UNKNOWN_CAT = { label: 'Punct', icon: '📍', color: '#455a64' };
 
 export function poiTitle(p) {
   const t = p.tags;
@@ -12,12 +15,16 @@ function fmtValue(k, v) {
     const href = /^https?:\/\//.test(v) ? v : 'https://' + v;
     return `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(v.replace(/^https?:\/\//, ''))}</a>`;
   }
-  if (/phone/.test(k)) return `<a href="tel:${esc(v.replace(/\s/g, ''))}">${esc(v)}</a>`;
+  if (/phone/.test(k)) {
+    return v.split(';').map((n) => n.trim()).filter(Boolean)
+      .map((n) => `<a href="tel:${esc(n.replace(/[^\d+]/g, ''))}">${esc(n)}</a>`).join('<br>');
+  }
+  if (/email/.test(k)) return `<a href="mailto:${esc(v.trim())}">${esc(v)}</a>`;
   return esc(VALUE_LABELS[v] || v.replace(/;/g, ', '));
 }
 
 export function detailsHTML(p, userPos, isFav) {
-  const c = CAT_BY_ID[p.cat];
+  const c = CAT_BY_ID[p.cat] || UNKNOWN_CAT;
   const t = p.tags;
   const rows = Object.keys(TAG_LABELS)
     .filter((k) => t[k])
@@ -56,6 +63,9 @@ const commonsThumb = (file, w = 480) =>
   `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file.replace(/^File:/i, ''))}?width=${w}`;
 const commonsPage = (file) => `https://commons.wikimedia.org/wiki/${encodeURIComponent('File:' + file.replace(/^File:/i, ''))}`;
 
+// Some OSM values contain a stray % and would make decodeURIComponent throw.
+const safeDecode = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
 export async function findPhotos(p) {
   const t = p.tags;
   const out = [];
@@ -65,7 +75,7 @@ export async function findPhotos(p) {
     for (const img of t.image.split(';')) {
       const s = img.trim();
       const m = s.match(/commons\.wikimedia\.org\/wiki\/(File:.+)$/i);
-      if (m) add(commonsThumb(decodeURIComponent(m[1])), s, 'Wikimedia Commons');
+      if (m) add(commonsThumb(safeDecode(m[1])), s, 'Wikimedia Commons');
       else if (/^File:/i.test(s)) add(commonsThumb(s), commonsPage(s), 'Wikimedia Commons');
       else if (/^https:\/\/.+\.(jpe?g|png|webp)(\?.*)?$/i.test(s)) add(s, s, 'OSM');
     }
@@ -115,26 +125,35 @@ const WMO = {
 export async function weatherHTML(lat, lon) {
   const url = `${OPEN_METEO}?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m&hourly=temperature_2m,wind_gusts_10m,precipitation_probability&daily=sunrise,sunset,temperature_2m_min,temperature_2m_max&timezone=auto&forecast_days=2&wind_speed_unit=kmh`;
   const w = await fetchJSON(url, {}, 10000);
+  return weatherView(w, Date.now());
+}
+
+export function weatherView(w, now) {
   const c = w.current;
-  const now = Date.now();
+  // Missing values are shown as unknown, never as 0.
+  const num = (v) => (Number.isFinite(v) ? Math.round(v) : '–');
   const next24 = w.hourly.time
     .map((tm, i) => ({ tm, g: w.hourly.wind_gusts_10m[i], p: w.hourly.precipitation_probability[i] }))
-    .filter((h) => { const d = new Date(h.tm).getTime(); return d >= now - 3600e3 && d < now + 24 * 3600e3; });
-  const maxGust = Math.max(...next24.map((h) => h.g), c.wind_gusts_10m || 0);
-  const gustAt = next24.find((h) => h.g === maxGust);
-  const maxRain = Math.max(...next24.map((h) => h.p ?? 0));
-  const hhmm = (s) => s.slice(11, 16);
+    // Times are local to the place, not to the phone.
+    .filter((h) => { const d = Date.parse(h.tm + 'Z') - (w.utc_offset_seconds || 0) * 1000; return d >= now - 3600e3 && d < now + 24 * 3600e3; });
+  const gusts = [...next24.map((h) => h.g), c.wind_gusts_10m].filter(Number.isFinite);
+  const maxGust = gusts.length ? Math.max(...gusts) : null;
+  const gustAt = next24.find((h) => h.g === maxGust); // undefined when the strongest gust is the current one
+  const rains = next24.map((h) => h.p).filter(Number.isFinite);
+  const maxRain = rains.length ? Math.max(...rains) : null;
+  const hhmm = (s) => (s ? s.slice(11, 16) : '–');
+  const when = gustAt ? hhmm(gustAt.tm) : 'acum';
   let alert = '';
-  if (maxGust >= 60) alert = `<div class="alert bad">Rafale de până la ${Math.round(maxGust)} km/h (${hhmm(gustAt.tm)}). Nu deschide cortul de plafon, caută loc adăpostit.</div>`;
-  else if (maxGust >= 40) alert = `<div class="alert warn">Rafale de până la ${Math.round(maxGust)} km/h (${hhmm(gustAt.tm)}). Atenție la cortul de plafon și la marchiză.</div>`;
+  if (maxGust >= 60) alert = `<div class="alert bad">Rafale de până la ${Math.round(maxGust)} km/h (${when}). Nu deschide cortul de plafon, caută loc adăpostit.</div>`;
+  else if (maxGust >= 40) alert = `<div class="alert warn">Rafale de până la ${Math.round(maxGust)} km/h (${when}). Atenție la cortul de plafon și la marchiză.</div>`;
   return `
     <h3>Vremea aici</h3>
     ${alert}
     <div class="wx">
-      <div><b>${Math.round(c.temperature_2m)}°C</b><span>${esc(WMO[c.weather_code] || '')}</span></div>
-      <div><b>${Math.round(c.wind_speed_10m)} km/h</b><span>vânt, rafale ${Math.round(c.wind_gusts_10m)}</span></div>
-      <div><b>${Math.round(w.daily.temperature_2m_min[0])}° / ${Math.round(w.daily.temperature_2m_max[0])}°</b><span>min / max azi</span></div>
-      <div><b>${maxRain}%</b><span>șansă ploaie 24 h</span></div>
+      <div><b>${num(c.temperature_2m)}°C</b><span>${esc(WMO[c.weather_code] || '')}</span></div>
+      <div><b>${num(c.wind_speed_10m)} km/h</b><span>vânt, rafale ${num(c.wind_gusts_10m)}</span></div>
+      <div><b>${num(w.daily.temperature_2m_min[0])}° / ${num(w.daily.temperature_2m_max[0])}°</b><span>min / max azi</span></div>
+      <div><b>${maxRain == null ? '–' : maxRain + '%'}</b><span>șansă ploaie 24 h</span></div>
       <div><b>${hhmm(w.daily.sunrise[0])}</b><span>răsărit</span></div>
       <div><b>${hhmm(w.daily.sunset[0])}</b><span>apus</span></div>
     </div>

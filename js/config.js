@@ -9,10 +9,12 @@ export const REGION = {
 };
 
 export const OVERPASS = [
-  'https://overpass-api.de/api/interpreter',
+  // Checked with real queries on 2026-12-22. Both allow use in apps, without a key.
+  'https://ovp.dresel.systems/api/interpreter',
+  'https://maps.vk.com/osm/tools/overpass/api/interpreter',
+  // Reserves: did not answer correctly that day.
   'https://overpass.private.coffee/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass-api.de/api/interpreter',
 ];
 
 export const VALHALLA = 'https://valhalla1.openstreetmap.de';
@@ -21,6 +23,18 @@ export const OPEN_METEO = 'https://api.open-meteo.com/v1/forecast';
 export const OPEN_METEO_ELEV = 'https://api.open-meteo.com/v1/elevation';
 export const COMMONS_API = 'https://commons.wikimedia.org/w/api.php';
 export const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
+
+/** Base map on first start. Raise DEFAULT_BASE_REV to apply a new default once to existing users too. */
+export const DEFAULT_BASE = 'Satelit cu drumuri și nume';
+export const DEFAULT_BASE_REV = 1;
+
+// Outside towns Esri has no imagery at zoom 19 ("Map data not yet available"), so 18 is enlarged there.
+// On dense phone screens ask for one zoom level more, drawn at half size: sharp instead of blurred.
+const sharp = (globalThis.devicePixelRatio || 1) >= 2 && !globalThis.navigator?.connection?.saveData;
+const IMAGERY = {
+  maxZoom: 19, attribution: 'Imagini &copy; Esri, Maxar, Earthstar Geographics',
+  ...(sharp ? { tileSize: 128, zoomOffset: 1, maxNativeZoom: 17 } : { maxNativeZoom: 18 }),
+};
 
 export const BASE_LAYERS = {
   'Hartă rutieră': {
@@ -33,11 +47,11 @@ export const BASE_LAYERS = {
   },
   Satelit: {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    opts: { maxZoom: 19, attribution: 'Imagini &copy; Esri, Maxar, Earthstar Geographics' },
+    opts: IMAGERY,
   },
   'Satelit cu drumuri și nume': {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    opts: { maxZoom: 19, attribution: 'Imagini &copy; Esri, Maxar, Earthstar Geographics' },
+    opts: IMAGERY,
     // Transparent label layers drawn on top of the imagery.
     overlays: [
       'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
@@ -48,7 +62,8 @@ export const BASE_LAYERS = {
 
 export const HIKING_OVERLAY = {
   url: 'https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png',
-  opts: { maxZoom: 18, opacity: 0.8, attribution: 'Trasee &copy; waymarkedtrails.org' },
+  // Above any base map, also one chosen later.
+  opts: { maxZoom: 18, opacity: 0.8, zIndex: 5, attribution: 'Trasee &copy; waymarkedtrails.org' },
 };
 
 /**
@@ -147,11 +162,17 @@ export function categorize(tags) {
 }
 
 /** Vehicle presets (meters / tonnes). */
+/** Raise when Sorin's vehicle below changes: it then replaces the saved one exactly once. */
+export const VEHICLE_REV = 1;
+export const DEFAULT_VEHICLE = 'mine';
 export const VEHICLE_PRESETS = {
-  car_rtt: { label: 'Mașină cu cort pe plafon', height: 2.1, width: 1.9, length: 4.7, weight: 2.2 },
-  microcamper: { label: 'Microcamper / van', height: 2.4, width: 2.0, length: 5.4, weight: 3.0 },
-  campervan: { label: 'Autorulotă ≤ 3,5 t', height: 3.0, width: 2.35, length: 7.0, weight: 3.5 },
-  motorhome: { label: 'Autorulotă > 3,5 t', height: 3.3, width: 2.4, length: 8.5, weight: 5.0 },
+  // Height, length and weight as given by the owner; the width is the usual one for this class.
+  // speed = the highest speed it is driven at (the owner: 80-90 km/h, motorways included).
+  mine: { label: 'Camperul meu', height: 3.0, width: 2.35, length: 6.5, weight: 3.5, speed: 85 },
+  car_rtt: { label: 'Mașină cu cort pe plafon', height: 2.1, width: 1.9, length: 4.7, weight: 2.2, speed: 130 },
+  microcamper: { label: 'Microcamper / van', height: 2.4, width: 2.0, length: 5.4, weight: 3.0, speed: 110 },
+  campervan: { label: 'Autorulotă ≤ 3,5 t', height: 3.0, width: 2.35, length: 7.0, weight: 3.5, speed: 85 },
+  motorhome: { label: 'Autorulotă > 3,5 t', height: 3.3, width: 2.4, length: 8.5, weight: 5.0, speed: 85 },
 };
 
 /** Human labels for interesting OSM tags in POI details. */

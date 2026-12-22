@@ -1,0 +1,7 @@
+{
+  "appId": "ro.campermaps.app",
+  "appName": "Camper Maps",
+  "webDir": "www",
+  "backgroundColor": "#14532d",
+  "android": { "appendUserAgent": "CamperMaps/1.0" }
+}
