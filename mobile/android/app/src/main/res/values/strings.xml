@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Camper Maps</string>
+    <string name="title_activity_main">Camper Maps</string>
+    <string name="package_name">ro.campermaps.app</string>
+    <string name="custom_url_scheme">ro.campermaps.app</string>
+</resources>

@@ -10,10 +10,21 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <link rel="stylesheet" href="vendor/leaflet/leaflet.css?v=20261212222011">
-  <link rel="stylesheet" href="vendor/MarkerCluster.css?v=20261212222011">
-  <link rel="stylesheet" href="vendor/MarkerCluster.Default.css?v=20261212222011">
-  <link rel="stylesheet" href="css/style.css?v=20261212222011">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css?v=20261222094649">
+  <link rel="stylesheet" href="vendor/MarkerCluster.css?v=20261222094649">
+  <link rel="stylesheet" href="vendor/MarkerCluster.Default.css?v=20261222094649">
+  <link rel="stylesheet" href="css/style.css?v=20261222094649">
+  <link rel="modulepreload" href="js/app.js?v=20261222094649">
+  <link rel="modulepreload" href="js/cache.js?v=20261222094649">
+  <link rel="modulepreload" href="js/config.js?v=20261222094649">
+  <link rel="modulepreload" href="js/details.js?v=20261222094649">
+  <link rel="modulepreload" href="js/diag.js?v=20261222094649">
+  <link rel="modulepreload" href="js/nav.js?v=20261222094649">
+  <link rel="modulepreload" href="js/overpass.js?v=20261222094649">
+  <link rel="modulepreload" href="js/routing.js?v=20261222094649">
+  <link rel="modulepreload" href="js/speed.js?v=20261222094649">
+  <link rel="modulepreload" href="js/trails.js?v=20261222094649">
+  <link rel="modulepreload" href="js/util.js?v=20261222094649">
 </head>
 <body>
   <div id="map"></div>
@@ -21,52 +32,52 @@
   <form id="search" autocomplete="off">
     <input id="q" type="search" placeholder="Caută loc, oraș, adresă…" aria-label="Caută">
     <button type="submit" aria-label="Caută">⌕</button>
-    <ul id="results" hidden></ul>
+    <ul id="results" hidden aria-label="Rezultatele căutării"></ul>
   </form>
 
-  <div id="status" hidden></div>
+  <div id="status" role="status" hidden></div>
 
-  <div id="navbar" hidden>
-    <div class="nb-glyph" id="nb-glyph">⬆</div>
+  <div id="navbar" role="region" aria-label="Navigație" hidden>
+    <div class="nb-glyph" id="nb-glyph" aria-hidden="true">⬆</div>
     <div class="nb-main">
       <div class="nb-dist" id="nb-dist"></div>
-      <div class="nb-text" id="nb-text"></div>
+      <div class="nb-text" id="nb-text" aria-live="polite"></div>
     </div>
     <div class="nb-side">
       <div id="nb-remaining"></div>
-      <button id="nb-mute" class="btn small" type="button">Sunet</button>
+      <button id="nb-mute" class="btn small" type="button" aria-pressed="true">Voce</button>
       <button id="nb-stop" class="btn small danger" type="button">Stop</button>
     </div>
   </div>
 
   <div id="speedo" hidden>
     <div class="sp-cur"><b id="sp-val">–</b><span>km/h</span></div>
-    <div class="sp-limit" id="sp-limit" title="Limita legală">–</div>
+    <div class="sp-limit" id="sp-limit" role="img" title="Limită necunoscută" aria-label="Limită necunoscută">–</div>
     <div class="sp-road" id="sp-road"></div>
   </div>
 
-  <nav id="fabs">
+  <nav id="fabs" aria-label="Meniu hartă">
     <button data-panel="filters" title="Puncte de interes">POI</button>
     <button data-panel="nearby" title="Cele mai apropiate">Lângă<br>mine</button>
     <button data-panel="route" title="Traseu">Traseu</button>
-    <button id="fab-speed" title="Vitezometru">km/h</button>
+    <button id="fab-speed" title="Vitezometru" aria-label="Vitezometru" aria-pressed="false">km/h</button>
     <button id="fab-restr" title="Restricții de gabarit">Gabarit</button>
     <button id="fab-hike" title="Trasee turistice pe jos">Trasee</button>
     <button data-panel="layers" title="Hărți">Hartă</button>
     <button data-panel="settings" title="Vehicul și setări">Vehicul</button>
-    <button id="fab-locate" class="locate" title="Locația mea">◎</button>
+    <button id="fab-locate" class="locate" title="Locația mea" aria-label="Locația mea" aria-pressed="false">◎</button>
   </nav>
 
-  <section id="sheet" hidden aria-live="polite">
+  <section id="sheet" aria-label="Detalii" hidden>
     <div class="grab"></div>
     <button id="sheet-close" type="button" aria-label="Închide">✕</button>
     <div id="sheet-body"></div>
   </section>
 
-  <div id="toast" hidden></div>
+  <div id="toast" role="status" hidden></div>
 
-  <script src="vendor/leaflet/leaflet.js?v=20261212222011"></script>
-  <script src="vendor/leaflet.markercluster.js?v=20261212222011"></script>
-  <script type="module" src="js/app.js?v=20261212222011"></script>
+  <script src="vendor/leaflet/leaflet.js?v=20261222094649"></script>
+  <script src="vendor/leaflet.markercluster.js?v=20261222094649"></script>
+  <script type="module" src="js/app.js?v=20261222094649"></script>
 </body>
 </html>

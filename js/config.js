@@ -22,6 +22,10 @@ export const OPEN_METEO_ELEV = 'https://api.open-meteo.com/v1/elevation';
 export const COMMONS_API = 'https://commons.wikimedia.org/w/api.php';
 export const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
 
+/** Base map on first start. Raise DEFAULT_BASE_REV to apply a new default once to existing users too. */
+export const DEFAULT_BASE = 'Satelit cu drumuri și nume';
+export const DEFAULT_BASE_REV = 1;
+
 export const BASE_LAYERS = {
   'Hartă rutieră': {
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -48,7 +52,8 @@ export const BASE_LAYERS = {
 
 export const HIKING_OVERLAY = {
   url: 'https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png',
-  opts: { maxZoom: 18, opacity: 0.8, attribution: 'Trasee &copy; waymarkedtrails.org' },
+  // Above any base map, also one chosen later.
+  opts: { maxZoom: 18, opacity: 0.8, zIndex: 5, attribution: 'Trasee &copy; waymarkedtrails.org' },
 };
 
 /**

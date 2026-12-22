@@ -1,8 +1,9 @@
 // Marked hiking trails drawn from OpenStreetMap route relations (route=hiking|foot),
 // using their real trail marking (osmc:symbol) and the per-section difficulty (sac_scale).
-import { overpass } from './overpass.js?v=20261212222011';
-import { esc, fmtDist, haversine, fetchJSON } from './util.js?v=20261212222011';
-import { OPEN_METEO_ELEV } from './config.js?v=20261212222011';
+import { overpass } from './overpass.js?v=20261222094649';
+import { TileSource } from './cache.js?v=20261222094649';
+import { esc, fmtDist, haversine, fetchJSON } from './util.js?v=20261222094649';
+import { OPEN_METEO_ELEV } from './config.js?v=20261222094649';
 
 const Z = 11;
 const lon2t = (lon) => Math.floor(((lon + 180) / 360) * 2 ** Z);
@@ -50,7 +51,8 @@ export function osmcLabel(o) {
 /** Small SVG of the trail mark (white square with colored shape). */
 export function osmcSvg(o, size = 22) {
   if (!o) return '';
-  const c = COLORS[o.fgColor] || o.fgColor || '#555';
+  // Free text from OSM goes into an SVG attribute: allow plain colour names only.
+  const c = COLORS[o.fgColor] || (/^[a-z]+$/.test(o.fgColor || '') ? o.fgColor : '#555');
   const bg = o.bg === 'white' || !o.bg ? '#fff' : COLORS[o.bg.replace(/_.*/, '')] || '#fff';
   const s = (o.shape || '').replace(/_line$/, '');
   let shape;
@@ -63,45 +65,67 @@ export function osmcSvg(o, size = 22) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 22 22" style="display:block"><rect x="0.5" y="0.5" width="21" height="21" rx="3" fill="${bg}" stroke="#555"/>${shape}</svg>`;
 }
 
-const loaded = new Map(); // tile key -> Promise
 const relations = new Map(); // id -> {id, tags, osmc}
 const ways = new Map(); // id -> {id, tags, geom, rels:Set}
 
-async function loadTile(x, y) {
-  const s = t2lat(y + 1), n = t2lat(y), w = t2lon(x), e = t2lon(x + 1);
-  const q = `[out:json][timeout:90][bbox:${s},${w},${n},${e}];rel[route~"^(hiking|foot)$"]->.r;.r out body;way(r.r);out tags geom;`;
-  const res = await overpass(q, 100000);
-  const newWays = [];
-  for (const el of res.elements || []) {
-    if (el.type === 'relation') {
-      const t = el.tags || {};
-      if (!relations.has(el.id)) relations.set(el.id, { id: el.id, tags: t, osmc: parseOsmc(t['osmc:symbol']), members: new Set() });
-      const r = relations.get(el.id);
-      for (const m of el.members || []) if (m.type === 'way') r.members.add(m.ref);
-    }
+/** Stored form of a tile: {rels: [{id, tags, ways: [ids in this tile]}], ways: [{id, tags, geom}]}. */
+export const trailTiles = new TileSource({
+  name: 'trail',
+  sig: 1,
+  ttl: 14 * 86400000,
+  isEmpty: (d) => !d.ways.length,
+  async fetchTile(key, wanted) {
+    const [x, y] = key.split('/').map(Number);
+    const s = t2lat(y + 1), n = t2lat(y), w = t2lon(x), e = t2lon(x + 1);
+    const q = `[out:json][timeout:90][bbox:${s},${w},${n},${e}];rel[route~"^(hiking|foot)$"]->.r;.r out body;way(r.r);out tags geom;`;
+    const res = await overpass(q, { timeoutMs: 95000, priority: 'bulk', wanted });
+    const out = { rels: [], ways: [] };
+    for (const el of res.elements) if (el.type === 'way' && el.geometry) out.ways.push({ id: el.id, tags: el.tags || {}, geom: el.geometry.map((p) => [p.lat, p.lon]) });
+    const here = new Set(out.ways.map((el) => el.id));
+    for (const el of res.elements) if (el.type === 'relation') out.rels.push({ id: el.id, tags: el.tags || {}, ways: (el.members || []).filter((m) => m.type === 'way' && here.has(m.ref)).map((m) => m.ref) });
+    return out;
+  },
+});
+
+const added = new Map(); // tile key -> data already merged
+/** Merge a tile. Returns {list: ways to draw, changed: true if a newer copy replaced an older one}. */
+function addTile(key, d) {
+  const old = added.get(key);
+  if (old === d) return { list: [], changed: false };
+  added.set(key, d);
+  if (old) {
+    // Newer copy: drop what this tile had, unless another tile still has it.
+    const keep = new Set();
+    for (const [k, o] of added) if (k !== key) for (const w of o.ways) keep.add(w.id);
+    for (const w of old.ways) if (!keep.has(w.id)) ways.delete(w.id); else ways.get(w.id)?.rels.clear();
+    for (const [, o] of added) for (const r of o.rels) for (const id of r.ways) ways.get(id)?.rels.add(r.id);
   }
-  for (const el of res.elements || []) {
-    if (el.type !== 'way' || !el.geometry) continue;
-    if (!ways.has(el.id)) {
-      ways.set(el.id, { id: el.id, tags: el.tags || {}, geom: el.geometry.map((p) => [p.lat, p.lon]), rels: new Set() });
-      newWays.push(ways.get(el.id));
-    }
+  const list = [];
+  for (const r of d.rels) if (old || !relations.has(r.id)) relations.set(r.id, { id: r.id, tags: r.tags, osmc: parseOsmc(r.tags['osmc:symbol']) });
+  for (const w of d.ways) {
+    if (old || !ways.has(w.id)) ways.set(w.id, { ...w, rels: ways.get(w.id)?.rels || new Set() });
+    list.push(ways.get(w.id));
   }
-  for (const r of relations.values()) for (const wid of r.members) ways.get(wid)?.rels.add(r.id);
-  return newWays;
+  for (const r of d.rels) for (const id of r.ways) ways.get(id)?.rels.add(r.id);
+  return { list, changed: !!old };
 }
 
-export async function loadTrailsFor(bounds, onNew) {
+/**
+ * Load the trails of the visible area, saved copies first. onNew(ways, changed) runs per tile;
+ * `changed` means earlier ways may have been replaced or removed, so everything must be redrawn.
+ * Returns false when the area is too large, else the result of TileSource.load.
+ */
+export async function loadTrailsFor(bounds, onNew, onCached) {
+  const cx = (lon2t(bounds.getWest()) + lon2t(bounds.getEast())) / 2, cy = (lat2t(bounds.getNorth()) + lat2t(bounds.getSouth())) / 2;
   const tiles = [];
   for (let x = lon2t(bounds.getWest()); x <= lon2t(bounds.getEast()); x++)
     for (let y = lat2t(bounds.getNorth()); y <= lat2t(bounds.getSouth()); y++) tiles.push([x, y]);
   if (tiles.length > 6) return false;
-  for (const [x, y] of tiles) {
-    const k = `${x}/${y}`;
-    if (!loaded.has(k)) loaded.set(k, loadTile(x, y).catch((e) => { loaded.delete(k); throw e; }));
-    onNew(await loaded.get(k));
-  }
-  return true;
+  tiles.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
+  return trailTiles.load(tiles.map((t) => t.join('/')), (data, key) => {
+    const { list, changed } = addTile(key, data);
+    if (list.length || changed) onNew(list, changed);
+  }, onCached);
 }
 
 export const getRel = (id) => relations.get(id);

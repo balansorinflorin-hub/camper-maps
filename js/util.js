@@ -85,9 +85,37 @@ export function fmtDist(m) {
 }
 
 export function fmtTime(s) {
-  const h = Math.floor(s / 3600);
-  const m = Math.round((s % 3600) / 60);
+  const total = Math.max(0, Math.round(s / 60)); // round first, so 119.8 min is 2 h, not "1 h 60 min"
+  const h = Math.floor(total / 60);
+  const m = total % 60;
   return h ? `${h} h ${m} min` : `${m} min`;
+}
+
+/** A Capacitor plugin when running as the Android app and the plugin is installed, otherwise null. */
+export function nativePlugin(name) {
+  const cap = globalThis.Capacitor;
+  return cap?.isNativePlatform?.() && cap.isPluginAvailable?.(name) ? cap.Plugins?.[name] || null : null;
+}
+
+/**
+ * Saved base map name. `rev` is raised when the default changes: the new default then replaces the
+ * older saved choice exactly once, and anything chosen afterwards is remembered.
+ */
+export function initialBase(st, names, def, rev) {
+  if (st.get('baseRev', 0) < rev) {
+    st.set('baseRev', rev);
+    st.set('base', def);
+  }
+  const saved = st.get('base', def);
+  return names.includes(saved) ? saved : def;
+}
+
+/** Allowed vehicle values; anything else (empty field, 0, typo) must never reach the routing. */
+export const VEHICLE_RANGE = { height: [1, 5], width: [1, 3], length: [2, 20], weight: [0.5, 20] };
+export function validDimension(key, value) {
+  const n = typeof value === 'string' ? parseFloat(value.replace(',', '.')) : value;
+  const [min, max] = VEHICLE_RANGE[key];
+  return Number.isFinite(n) && n >= min && n <= max ? n : null;
 }
 
 let toastTimer;
